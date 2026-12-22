@@ -3,6 +3,7 @@ package com.nexokey.keyboard
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -20,6 +21,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -32,15 +34,15 @@ import kotlinx.coroutines.launch
 /**
  * Native system-wide NEXOKEY keyboard matching the 8-button CleverType/OLED Indigo layout:
  * Toolbar: [Fix] [Tone] [AI] [文/A] | [😀] [📋] [•••] [🎤]
- * Modes: English (US), Bangla Phonetic (live setComposingText), Bangla Native (Unicode grid)
+ * Modes: English (US) with offline auto-correct & next-word predictions,
+ *        Bangla Phonetic (live setComposingText), Bangla Native (complete Unicode grid)
  *
- * Fast typing & multi-touch architecture:
- * - Single overlay FrameLayout intercepts ALL touch events on the entire key grid.
- * - Handles ACTION_DOWN and ACTION_POINTER_DOWN across up to 10 simultaneous fingers,
- *   so fast overlapping two-thumb typing never drops a keypress.
- * - Pre-computed float hit-rects + nearest-key fallback eliminate dead zones in key gaps.
- * - Lightweight TextViews with in-place updates avoid Material Button animation lag.
- * - Handler-based repeat-delete gives responsive Gboard-style hold-to-backspace.
+ * Architecture:
+ * - Single overlay FrameLayout intercepts ALL touch events on the key grid so overlapping
+ *   two-thumb typing (ACTION_POINTER_DOWN) and gap taps are never dropped.
+ * - Pre-computed float hit-rects + nearest-key snap ensure instant, gapless registration.
+ * - Live ThemeManager integration supports 7 presets, custom gallery photo backgrounds,
+ *   key opacity, dim overlay, accent override, border glow, height, auto-correct, & haptics.
  */
 class NexokeyInputMethodService : InputMethodService() {
     private enum class KeyboardMode { EN_US, BN_PHONETIC, BN_NATIVE }
@@ -49,8 +51,10 @@ class NexokeyInputMethodService : InputMethodService() {
         val view: TextView,
         val bg: GradientDrawable,
         var currentBaseColor: Int,
-        val pressedColor: Int,
+        var pressedColor: Int,
         var label: String = "",
+        val isAccent: Boolean = false,
+        val isFn: Boolean = false,
         val isBackspace: Boolean = false,
         val action: (() -> Unit)? = null,
         var left: Float = 0f,
@@ -59,18 +63,36 @@ class NexokeyInputMethodService : InputMethodService() {
         var bottom: Float = 0f
     )
 
+    private class ToolbarItem(
+        val view: TextView,
+        val bg: GradientDrawable,
+        val isAccent: Boolean
+    )
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val repeatHandler = Handler(Looper.getMainLooper())
 
+    private lateinit var outerRoot: FrameLayout
+    private lateinit var bgPhotoView: ImageView
+    private lateinit var bgDimView: View
     private lateinit var rootLayout: LinearLayout
+    private lateinit var toolbarView: View
     private lateinit var panelContainer: LinearLayout
     private lateinit var suggestionRow: LinearLayout
     private lateinit var keysOverlay: KeyboardTouchOverlay
     private lateinit var row2Layout: LinearLayout
+    private lateinit var bottomRowLayout: LinearLayout
+    private lateinit var toolbarDivider: View
     private lateinit var secureConfig: KeystoreConfig
 
+    private var emojiDrawer: EmojiDrawerView? = null
+    private var emojiDrawerView: View? = null
+    private var isEmojiDrawerOpen = false
+
+    private val keyRowLayouts = ArrayList<LinearLayout>(4)
     private val keyRows: Array<ArrayList<KeySlot>> = Array(4) { ArrayList() }
     private val allSlots = ArrayList<KeySlot>(48)
+    private val toolbarItems = ArrayList<ToolbarItem>(8)
     private val activePointers = SparseArray<KeySlot>(8)
     private var hitRectsDirty = true
 
@@ -91,7 +113,28 @@ class NexokeyInputMethodService : InputMethodService() {
     private var isShifted = false
     private var isSymbols = false
     private var isSensitiveField = false
+
     private val phoneticBuffer = StringBuilder()
+    private val englishWordBuffer = StringBuilder()
+    private var lastEnglishWord = ""
+    // Holds (originalTyped, autoCorrected) so immediate Backspace undoes auto-correct.
+    private var lastAutoCorrection: Pair<String, String>? = null
+
+    private var themeConfig: ThemeManager.Config = ThemeManager.Config(
+        presetId = "oled_indigo",
+        accentOverride = 0,
+        keyOpacityPercent = 100,
+        bgDimPercent = 42,
+        showKeyBorders = false,
+        heightMode = 1,
+        hasPhoto = false,
+        autoCorrect = true,
+        autoCapitalize = true,
+        haptics = true,
+        version = 0
+    )
+    private var loadedThemeVersion = -1
+    private var currentPhotoBitmap: Bitmap? = null
 
     private var backspaceTicks = 0
     private val backspaceRunnable = object : Runnable {
@@ -104,18 +147,20 @@ class NexokeyInputMethodService : InputMethodService() {
         }
     }
 
-    // Color constants cached once
-    private val colRoot = Color.parseColor("#020204")
-    private val colKey = Color.parseColor("#1C1C20")
-    private val colKeyFn = Color.parseColor("#16161B")
-    private val colKeyPressed = Color.parseColor("#313244")
-    private val colAccent = Color.parseColor("#5B6EF5")
-    private val colAccentPressed = Color.parseColor("#7384FF")
-    private val colDivider = Color.parseColor("#2A2A34")
-    private val colText = Color.WHITE
-    private val colSuggestion = Color.parseColor("#E4E4E7")
-    private val colWarn = Color.parseColor("#F59E0B")
-    private val colPanel = Color.parseColor("#111322")
+    // Active resolved theme colors
+    private var colRoot = Color.parseColor("#020204")
+    private var colKey = Color.parseColor("#1C1C22")
+    private var colKeyFn = Color.parseColor("#14141A")
+    private var colKeyPressed = Color.parseColor("#313244")
+    private var colAccent = Color.parseColor("#5B6EF5")
+    private var colAccentPressed = Color.parseColor("#7384FF")
+    private var colDivider = Color.parseColor("#2A2A34")
+    private var colText = Color.WHITE
+    private var colSuggestion = Color.parseColor("#E4E4E7")
+    private var colWarn = Color.parseColor("#F59E0B")
+    private var colPanel = Color.parseColor("#111322")
+    private var colBorder = Color.parseColor("#2C2E3F")
+    private var borderStrokePx = 0
 
     // Layout tables (10, 10, 10-with-slot-9-hidden-in-alpha, 7)
     private val enRow0 = arrayOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
@@ -143,10 +188,6 @@ class NexokeyInputMethodService : InputMethodService() {
     private var cornerAccent = 10f
     private var density = 1f
 
-    /**
-     * Intercepts every pointer down/up on the key grid so overlapping two-thumb typing
-     * (ACTION_POINTER_DOWN) and taps in the tiny gaps between keys are NEVER dropped.
-     */
     private inner class KeyboardTouchOverlay(context: Context) : FrameLayout(context) {
         init {
             isMotionEventSplittingEnabled = true
@@ -168,9 +209,7 @@ class NexokeyInputMethodService : InputMethodService() {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                     val idx = event.actionIndex
                     val pointerId = event.getPointerId(idx)
-                    val x = event.getX(idx)
-                    val y = event.getY(idx)
-                    val hit = findKeySlot(x, y)
+                    val hit = findKeySlot(event.getX(idx), event.getY(idx))
                     if (hit != null) {
                         activePointers.put(pointerId, hit)
                         pressSlot(hit)
@@ -183,12 +222,8 @@ class NexokeyInputMethodService : InputMethodService() {
                     val pointerId = event.getPointerId(idx)
                     val slot = activePointers.get(pointerId)
                     activePointers.remove(pointerId)
-                    if (slot != null) {
-                        releaseSlot(slot)
-                    }
-                    if (event.actionMasked == MotionEvent.ACTION_UP) {
-                        performClick()
-                    }
+                    if (slot != null) releaseSlot(slot)
+                    if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
                     return true
                 }
 
@@ -212,12 +247,16 @@ class NexokeyInputMethodService : InputMethodService() {
 
     override fun onDestroy() {
         repeatHandler.removeCallbacksAndMessages(null)
+        emojiDrawer?.stopBackspace()
+        currentPhotoBitmap?.recycle()
+        currentPhotoBitmap = null
         serviceScope.cancel()
         super.onDestroy()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         clearAllPointers()
+        emojiDrawer?.stopBackspace()
         flushPhonetic(addSpace = false)
         super.onFinishInputView(finishingInput)
     }
@@ -227,22 +266,50 @@ class NexokeyInputMethodService : InputMethodService() {
         clearAllPointers()
         isSensitiveField = SensitiveFieldGuard.isSensitive(info)
         phoneticBuffer.setLength(0)
-        if (::panelContainer.isInitialized) {
+        englishWordBuffer.setLength(0)
+        lastEnglishWord = ""
+        lastAutoCorrection = null
+        if (::outerRoot.isInitialized) {
+            closeEmojiDrawer()
             panelContainer.removeAllViews()
+            applyTheme(force = false)
+            isShifted = shouldAutoCapitalize()
             updateSuggestions()
             updateAllKeys()
         }
     }
 
     override fun onCreateInputView(): View {
+        outerRoot = FrameLayout(this)
+
+        bgPhotoView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        bgDimView = View(this).apply {
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
         rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             isMotionEventSplittingEnabled = true
-            setBackgroundColor(colRoot)
             setPadding(dp(4), dp(6), dp(4), dp(8))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
 
-        rootLayout.addView(buildToolbar())
+        toolbarView = buildToolbar()
+        rootLayout.addView(toolbarView)
 
         panelContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -253,9 +320,182 @@ class NexokeyInputMethodService : InputMethodService() {
         rootLayout.addView(buildSuggestionRow())
         rootLayout.addView(buildKeysGrid())
 
+        emojiDrawer = EmojiDrawerView(
+            context = this,
+            scope = serviceScope,
+            secureConfig = secureConfig,
+            getInputConnection = { currentInputConnection },
+            getEditorInfo = { currentInputEditorInfo },
+            isHapticsEnabled = { themeConfig.haptics },
+            onClose = { closeEmojiDrawer() },
+            onEmojiSelected = { em ->
+                flushPhonetic(false)
+                englishWordBuffer.setLength(0)
+                lastAutoCorrection = null
+                currentInputConnection?.commitText(em, 1)
+            },
+            onTextSelected = { txt ->
+                flushPhonetic(false)
+                englishWordBuffer.setLength(0)
+                lastAutoCorrection = null
+                currentInputConnection?.commitText(txt, 1)
+            },
+            onBackspace = { handleBackspace(deleteWord = false, haptic = false) }
+        )
+        val dv = emojiDrawer!!.build(drawerHeightPx())
+        dv.visibility = View.GONE
+        emojiDrawerView = dv
+        rootLayout.addView(dv)
+
+        outerRoot.addView(bgPhotoView)
+        outerRoot.addView(bgDimView)
+        outerRoot.addView(rootLayout)
+
+        applyTheme(force = true)
+        isShifted = shouldAutoCapitalize()
         updateSuggestions()
         updateAllKeys()
-        return rootLayout
+        return outerRoot
+    }
+
+    private fun applyTheme(force: Boolean) {
+        val currentVersion = ThemeManager.getVersion(this)
+        if (!force && currentVersion == loadedThemeVersion) return
+        loadedThemeVersion = currentVersion
+        themeConfig = ThemeManager.load(this)
+        val preset = themeConfig.resolvedPreset()
+        val accent = themeConfig.resolvedAccent()
+
+        colRoot = preset.bgColor
+        colKey = ThemeManager.applyAlpha(preset.keyColor, themeConfig.keyOpacityPercent)
+        colKeyFn = ThemeManager.applyAlpha(preset.keyFnColor, themeConfig.keyOpacityPercent)
+        colKeyPressed = preset.keyPressedColor
+        colAccent = accent
+        colAccentPressed = ThemeManager.lightenColor(accent, 0.18f)
+        colDivider = preset.dividerColor
+        colText = preset.textColor
+        colSuggestion = preset.suggestionColor
+        colPanel = preset.panelColor
+        colBorder = preset.borderColor
+        borderStrokePx = if (themeConfig.showKeyBorders) dp(1) else 0
+
+        // Background photo + dim scrim
+        val newBmp = if (themeConfig.hasPhoto) ThemeManager.loadPhotoBitmap(this) else null
+        if (currentPhotoBitmap !== newBmp) {
+            bgPhotoView.setImageBitmap(newBmp)
+            currentPhotoBitmap?.recycle()
+            currentPhotoBitmap = newBmp
+        }
+        if (currentPhotoBitmap != null) {
+            bgPhotoView.visibility = View.VISIBLE
+            bgDimView.visibility = View.VISIBLE
+            bgDimView.setBackgroundColor(ThemeManager.applyAlpha(Color.BLACK, themeConfig.bgDimPercent))
+            outerRoot.setBackgroundColor(preset.bgColor)
+            rootLayout.setBackgroundColor(Color.TRANSPARENT)
+        } else {
+            bgPhotoView.visibility = View.GONE
+            bgDimView.visibility = View.GONE
+            outerRoot.setBackgroundColor(preset.bgColor)
+            rootLayout.setBackgroundColor(preset.bgColor)
+        }
+
+        // Toolbar styling
+        toolbarDivider.setBackgroundColor(colDivider)
+        for (item in toolbarItems) {
+            item.bg.setColor(if (item.isAccent) colAccent else Color.TRANSPARENT)
+            item.view.setTextColor(if (item.isAccent) Color.WHITE else colText)
+        }
+
+        // Suggestion strip dividers
+        for (d in suggestionDividers) d.setBackgroundColor(colDivider)
+        for (sv in suggestionViews) {
+            if (!isSensitiveField) sv.setTextColor(colSuggestion)
+        }
+
+        // Key heights + colors + border strokes
+        val rowHeightPx = dp(themeConfig.keyHeightDp())
+        for (rl in keyRowLayouts) {
+            val lp = rl.layoutParams
+            if (lp.height != rowHeightPx) {
+                lp.height = rowHeightPx
+                rl.layoutParams = lp
+            }
+        }
+        val btmLp = bottomRowLayout.layoutParams
+        if (btmLp.height != rowHeightPx) {
+            btmLp.height = rowHeightPx
+            bottomRowLayout.layoutParams = btmLp
+        }
+
+        for (i in 0 until allSlots.size) {
+            val slot = allSlots[i]
+            val base = when {
+                slot.isAccent -> colAccent
+                slot === shiftSlot && isShifted -> colAccent
+                slot.isFn -> colKeyFn
+                else -> colKey
+            }
+            slot.currentBaseColor = base
+            slot.pressedColor = if (slot.isAccent) colAccentPressed else colKeyPressed
+            slot.bg.setColor(base)
+            slot.bg.setStroke(
+                if (slot.isAccent) 0 else borderStrokePx,
+                colBorder
+            )
+            slot.view.setTextColor(
+                when {
+                    slot.isAccent -> Color.WHITE
+                    slot === shiftSlot && isShifted -> Color.WHITE
+                    else -> colText
+                }
+            )
+        }
+        emojiDrawer?.applyTheme(preset, colAccent, drawerHeightPx())
+        hitRectsDirty = true
+    }
+
+    private fun drawerHeightPx(): Int = dp(themeConfig.keyHeightDp() * 5 + 88)
+
+    private fun openEmojiDrawer() {
+        flushPhonetic(false)
+        panelContainer.removeAllViews()
+        isEmojiDrawerOpen = true
+        toolbarView.visibility = View.GONE
+        panelContainer.visibility = View.GONE
+        suggestionRow.visibility = View.GONE
+        keysOverlay.visibility = View.GONE
+        emojiDrawerView?.visibility = View.VISIBLE
+    }
+
+    private fun closeEmojiDrawer() {
+        emojiDrawer?.stopBackspace()
+        isEmojiDrawerOpen = false
+        emojiDrawerView?.visibility = View.GONE
+        if (::toolbarView.isInitialized) toolbarView.visibility = View.VISIBLE
+        if (::panelContainer.isInitialized) panelContainer.visibility = View.VISIBLE
+        if (::suggestionRow.isInitialized) suggestionRow.visibility = View.VISIBLE
+        if (::keysOverlay.isInitialized) keysOverlay.visibility = View.VISIBLE
+        hitRectsDirty = true
+    }
+
+    private fun vibrate(v: View) {
+        if (themeConfig.haptics) {
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+    }
+
+    private fun shouldAutoCapitalize(): Boolean {
+        if (!themeConfig.autoCapitalize || mode != KeyboardMode.EN_US || isSymbols || isSensitiveField) {
+            return false
+        }
+        val ic = currentInputConnection ?: return true
+        val before = ic.getTextBeforeCursor(4, 0)?.toString().orEmpty()
+        if (before.isEmpty()) return true
+        if (before.endsWith("\n")) return true
+        val trimmed = before.trimEnd(' ')
+        if (trimmed.isEmpty()) return true
+        val last = trimmed.last()
+        return (last == '.' || last == '!' || last == '?' || last == '।') && before.endsWith(" ")
     }
 
     private fun rebuildHitRects() {
@@ -286,10 +526,6 @@ class NexokeyInputMethodService : InputMethodService() {
         }
     }
 
-    /**
-     * First checks exact key rects; if a fast tap lands on the 2dp margin gap or row edge,
-     * snaps to the closest visible key so zero taps are silently swallowed.
-     */
     private fun findKeySlot(x: Float, y: Float): KeySlot? {
         for (i in 0 until allSlots.size) {
             val s = allSlots[i]
@@ -297,12 +533,10 @@ class NexokeyInputMethodService : InputMethodService() {
                 return s
             }
         }
-
         var best: KeySlot? = null
         var bestDistSq = Float.MAX_VALUE
         val maxGap = 28f * density
         val maxGapSq = maxGap * maxGap
-
         for (i in 0 until allSlots.size) {
             val s = allSlots[i]
             if (s.right <= s.left) continue
@@ -327,7 +561,7 @@ class NexokeyInputMethodService : InputMethodService() {
 
     private fun pressSlot(slot: KeySlot) {
         slot.bg.setColor(slot.pressedColor)
-        slot.view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        vibrate(slot.view)
         if (slot.isBackspace) {
             backspaceTicks = 0
             handleBackspace(deleteWord = false, haptic = false)
@@ -353,9 +587,7 @@ class NexokeyInputMethodService : InputMethodService() {
     private fun releaseSlot(slot: KeySlot) {
         if (isSlotStillHeld(slot)) return
         slot.bg.setColor(slot.currentBaseColor)
-        if (slot.isBackspace) {
-            repeatHandler.removeCallbacks(backspaceRunnable)
-        }
+        if (slot.isBackspace) repeatHandler.removeCallbacks(backspaceRunnable)
     }
 
     private fun clearAllPointers() {
@@ -368,6 +600,7 @@ class NexokeyInputMethodService : InputMethodService() {
     }
 
     private fun buildToolbar(): View {
+        toolbarItems.clear()
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -396,7 +629,7 @@ class NexokeyInputMethodService : InputMethodService() {
                 val target = if (mode != KeyboardMode.EN_US) "English" else "Bangla"
                 runAiAction("Translate naturally to $target. Return only the translation.")
             },
-            Triple("😀", false) { showEmojiBar() },
+            Triple("😀", false) { openEmojiDrawer() },
             Triple("📋", false) { pasteFromClipboard() },
             Triple("•••", false) { showMoreBar() },
             Triple("🎤", true) { launchVoiceHint() }
@@ -404,12 +637,13 @@ class NexokeyInputMethodService : InputMethodService() {
 
         items.forEachIndexed { idx, (label, isAccent, onClick) ->
             if (idx == 4) {
-                bar.addView(View(this).apply {
+                toolbarDivider = View(this).apply {
                     setBackgroundColor(colDivider)
                     layoutParams = LinearLayout.LayoutParams(dp(1), dp(22)).apply {
                         setMargins(dp(4), 0, dp(4), 0)
                     }
-                })
+                }
+                bar.addView(toolbarDivider)
             }
             val bg = GradientDrawable().apply {
                 setColor(if (isAccent) colAccent else Color.TRANSPARENT)
@@ -418,7 +652,7 @@ class NexokeyInputMethodService : InputMethodService() {
             val tv = TextView(this).apply {
                 text = label
                 gravity = Gravity.CENTER
-                setTextColor(colText)
+                setTextColor(if (isAccent) Color.WHITE else colText)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, if (label.length <= 2) 14f else 12f)
                 typeface = Typeface.DEFAULT_BOLD
                 isSoundEffectsEnabled = false
@@ -430,7 +664,7 @@ class NexokeyInputMethodService : InputMethodService() {
                     when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                             bg.setColor(if (isAccent) colAccentPressed else colKeyPressed)
-                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            vibrate(v)
                             true
                         }
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
@@ -446,6 +680,7 @@ class NexokeyInputMethodService : InputMethodService() {
                     }
                 }
             }
+            toolbarItems.add(ToolbarItem(tv, bg, isAccent))
             bar.addView(tv)
         }
         return bar
@@ -475,6 +710,7 @@ class NexokeyInputMethodService : InputMethodService() {
                 gravity = Gravity.CENTER
                 setTextColor(colSuggestion)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = if (i == 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 isSoundEffectsEnabled = false
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -485,10 +721,24 @@ class NexokeyInputMethodService : InputMethodService() {
                     ) {
                         if (!isSensitiveField && slotIndex < currentSuggestions.size) {
                             val word = currentSuggestions[slotIndex]
-                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            phoneticBuffer.setLength(0)
-                            currentInputConnection?.commitText("$word ", 1)
-                            updateSuggestions()
+                            val ic = currentInputConnection
+                            if (ic != null && word.isNotEmpty()) {
+                                vibrate(v)
+                                if (mode == KeyboardMode.BN_PHONETIC && phoneticBuffer.isNotEmpty()) {
+                                    phoneticBuffer.setLength(0)
+                                    ic.commitText("$word ", 1)
+                                } else if (mode == KeyboardMode.EN_US && englishWordBuffer.isNotEmpty()) {
+                                    ic.deleteSurroundingText(englishWordBuffer.length, 0)
+                                    ic.commitText("$word ", 1)
+                                    lastEnglishWord = word
+                                    englishWordBuffer.setLength(0)
+                                    lastAutoCorrection = null
+                                } else {
+                                    ic.commitText("$word ", 1)
+                                    if (mode == KeyboardMode.EN_US) lastEnglishWord = word
+                                }
+                                updateSuggestions()
+                            }
                         }
                         true
                     } else {
@@ -504,6 +754,7 @@ class NexokeyInputMethodService : InputMethodService() {
 
     private fun buildKeysGrid(): View {
         allSlots.clear()
+        keyRowLayouts.clear()
         keysOverlay = KeyboardTouchOverlay(this)
 
         val grid = LinearLayout(this).apply {
@@ -520,9 +771,10 @@ class NexokeyInputMethodService : InputMethodService() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(themeConfig.keyHeightDp())
                 ).apply { setMargins(0, dp(3), 0, dp(3)) }
             }
+            keyRowLayouts.add(row)
             if (r == 2) row2Layout = row
 
             if (r == 3) {
@@ -547,48 +799,107 @@ class NexokeyInputMethodService : InputMethodService() {
             grid.addView(row)
         }
 
-        val bottom = LinearLayout(this).apply {
+        bottomRowLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(themeConfig.keyHeightDp())
             ).apply { setMargins(0, dp(3), 0, 0) }
         }
         symbolSlot = createGridSlot("?123", 1.2f, isFn = true) {
             flushPhonetic(false)
+            englishWordBuffer.setLength(0)
+            lastAutoCorrection = null
             isSymbols = !isSymbols
             updateAllKeys()
         }
-        commaSlot = createGridSlot(",", 0.7f) {
-            flushPhonetic(false)
-            currentInputConnection?.commitText(",", 1)
-        }
+        commaSlot = createGridSlot(",", 0.7f) { commitSeparator(",") }
         globeSlot = createGridSlot("🌐", 0.9f, isFn = true) { cycleLanguageMode() }
-        spaceSlot = createGridSlot("English (United States)", 3.8f) {
-            if (phoneticBuffer.isNotEmpty()) {
-                flushPhonetic(addSpace = true)
-            } else {
-                currentInputConnection?.commitText(" ", 1)
-            }
-        }
+        spaceSlot = createGridSlot("English (United States)", 3.8f) { handleSpace() }
         periodSlot = createGridSlot(".", 0.7f) {
-            flushPhonetic(false)
             val ch = if (mode != KeyboardMode.EN_US && !isSymbols) "।" else "."
-            currentInputConnection?.commitText(ch, 1)
+            commitSeparator(ch)
         }
         enterSlot = createGridSlot("↵", 1.4f, isAccent = true) {
             flushPhonetic(false)
+            applyEnglishAutoCorrectIfNeeded(separator = "")
+            englishWordBuffer.setLength(0)
+            lastAutoCorrection = null
             sendDefaultEditorAction(true)
+            updateSuggestions()
         }
 
         val bottomSlots = arrayOf(symbolSlot, commaSlot, globeSlot, spaceSlot, periodSlot, enterSlot)
         for (s in bottomSlots) {
             allSlots.add(s)
-            bottom.addView(s.view)
+            bottomRowLayout.addView(s.view)
         }
-        grid.addView(bottom)
+        grid.addView(bottomRowLayout)
 
         keysOverlay.addView(grid)
         return keysOverlay
+    }
+
+    private fun handleSpace() {
+        val ic = currentInputConnection ?: return
+        if (phoneticBuffer.isNotEmpty()) {
+            flushPhonetic(addSpace = true)
+            return
+        }
+        if (mode == KeyboardMode.EN_US && !isSensitiveField && englishWordBuffer.isNotEmpty()) {
+            val didCorrect = applyEnglishAutoCorrectIfNeeded(separator = " ")
+            if (!didCorrect) {
+                ic.commitText(" ", 1)
+                lastEnglishWord = englishWordBuffer.toString()
+                lastAutoCorrection = null
+            }
+            englishWordBuffer.setLength(0)
+            isShifted = shouldAutoCapitalize()
+            updateSuggestions()
+            updateAllKeys()
+            return
+        }
+        ic.commitText(" ", 1)
+        lastAutoCorrection = null
+        if (shouldAutoCapitalize()) {
+            isShifted = true
+            updateAllKeys()
+        }
+        updateSuggestions()
+    }
+
+    private fun commitSeparator(sep: String) {
+        val ic = currentInputConnection ?: return
+        if (phoneticBuffer.isNotEmpty()) flushPhonetic(addSpace = false)
+        if (mode == KeyboardMode.EN_US && !isSensitiveField && englishWordBuffer.isNotEmpty()) {
+            val didCorrect = applyEnglishAutoCorrectIfNeeded(separator = sep)
+            if (!didCorrect) {
+                ic.commitText(sep, 1)
+                lastEnglishWord = englishWordBuffer.toString()
+            }
+            englishWordBuffer.setLength(0)
+            lastAutoCorrection = null
+            updateSuggestions()
+            return
+        }
+        ic.commitText(sep, 1)
+        lastAutoCorrection = null
+    }
+
+    /**
+     * Checks englishWordBuffer against AutoCorrectEngine. Returns true if text + separator
+     * was committed as a replacement.
+     */
+    private fun applyEnglishAutoCorrectIfNeeded(separator: String): Boolean {
+        if (!themeConfig.autoCorrect || mode != KeyboardMode.EN_US || isSensitiveField) return false
+        val raw = englishWordBuffer.toString()
+        if (raw.isEmpty()) return false
+        val corrected = AutoCorrectEngine.autoCorrectWord(raw) ?: return false
+        val ic = currentInputConnection ?: return false
+        ic.deleteSurroundingText(raw.length, 0)
+        ic.commitText("$corrected$separator", 1)
+        lastEnglishWord = corrected
+        lastAutoCorrection = if (separator == " ") Pair(raw, corrected) else null
+        return true
     }
 
     private fun createGridCharSlot(): KeySlot {
@@ -631,7 +942,7 @@ class NexokeyInputMethodService : InputMethodService() {
         val tv = TextView(this).apply {
             text = label
             gravity = Gravity.CENTER
-            setTextColor(colText)
+            setTextColor(if (isAccent) Color.WHITE else colText)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (label.length > 3) 12f else 18f)
             isSoundEffectsEnabled = false
             setPadding(0, 0, 0, 0)
@@ -640,7 +951,7 @@ class NexokeyInputMethodService : InputMethodService() {
                 setMargins(dp(2), 0, dp(2), 0)
             }
         }
-        return KeySlot(tv, bg, baseColor, pressColor, label, isBackspace, action)
+        return KeySlot(tv, bg, baseColor, pressColor, label, isAccent, isFn, isBackspace, action)
     }
 
     private fun createChipButton(
@@ -653,11 +964,12 @@ class NexokeyInputMethodService : InputMethodService() {
         val bg = GradientDrawable().apply {
             setColor(baseColor)
             cornerRadius = if (isAccent) cornerAccent else cornerKey
+            if (!isAccent && borderStrokePx > 0) setStroke(borderStrokePx, colBorder)
         }
         return TextView(this).apply {
             text = label
             gravity = Gravity.CENTER
-            setTextColor(colText)
+            setTextColor(if (isAccent) Color.WHITE else colText)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             isSoundEffectsEnabled = false
             setPadding(dp(12), 0, dp(12), 0)
@@ -673,7 +985,7 @@ class NexokeyInputMethodService : InputMethodService() {
                     }
                     MotionEvent.ACTION_UP -> {
                         bg.setColor(baseColor)
-                        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        vibrate(v)
                         onTap()
                         true
                     }
@@ -694,13 +1006,15 @@ class NexokeyInputMethodService : InputMethodService() {
 
     private fun cycleLanguageMode() {
         flushPhonetic(false)
+        englishWordBuffer.setLength(0)
+        lastAutoCorrection = null
         mode = when (mode) {
             KeyboardMode.EN_US -> KeyboardMode.BN_PHONETIC
             KeyboardMode.BN_PHONETIC -> KeyboardMode.BN_NATIVE
             KeyboardMode.BN_NATIVE -> KeyboardMode.EN_US
         }
         isSymbols = false
-        isShifted = false
+        isShifted = shouldAutoCapitalize()
         updateSuggestions()
         updateAllKeys()
         val label = when (mode) {
@@ -713,9 +1027,11 @@ class NexokeyInputMethodService : InputMethodService() {
 
     private fun setLanguageMode(target: KeyboardMode) {
         flushPhonetic(false)
+        englishWordBuffer.setLength(0)
+        lastAutoCorrection = null
         mode = target
         isSymbols = false
-        isShifted = false
+        isShifted = shouldAutoCapitalize()
         updateSuggestions()
         updateAllKeys()
         panelContainer.removeAllViews()
@@ -776,9 +1092,7 @@ class NexokeyInputMethodService : InputMethodService() {
                         mode == KeyboardMode.BN_NATIVE && !isSymbols -> 20f
                         else -> 19f
                     }
-                    if (slot.view.textSize / density != targetSp) {
-                        slot.view.setTextSize(TypedValue.COMPLEX_UNIT_SP, targetSp)
-                    }
+                    slot.view.setTextSize(TypedValue.COMPLEX_UNIT_SP, targetSp)
                 }
             }
         }
@@ -796,6 +1110,7 @@ class NexokeyInputMethodService : InputMethodService() {
             shiftSlot.view.text = shiftText
         }
         shiftSlot.currentBaseColor = if (isShifted) colAccent else colKeyFn
+        shiftSlot.view.setTextColor(if (isShifted) Color.WHITE else colText)
         if (!isSlotStillHeld(shiftSlot)) shiftSlot.bg.setColor(shiftSlot.currentBaseColor)
 
         val symText = if (isSymbols) "ABC" else "?123"
@@ -825,7 +1140,7 @@ class NexokeyInputMethodService : InputMethodService() {
     private fun updateSuggestions() {
         if (isSensitiveField) {
             currentSuggestions = emptyList()
-            suggestionViews[0].text = "Protected field — AI paused"
+            suggestionViews[0].text = "Protected field — AI & auto-correct paused"
             suggestionViews[0].setTextColor(colWarn)
             suggestionViews[0].visibility = View.VISIBLE
             for (i in 1 until 3) suggestionViews[i].visibility = View.GONE
@@ -836,7 +1151,7 @@ class NexokeyInputMethodService : InputMethodService() {
         currentSuggestions = when {
             mode == KeyboardMode.BN_PHONETIC -> BanglaPhoneticEngine.getSuggestions(phoneticBuffer.toString())
             mode == KeyboardMode.BN_NATIVE -> listOf("আমি", "তুমি", "ধন্যবাদ")
-            else -> listOf("and", "on", "to")
+            else -> AutoCorrectEngine.getSuggestions(englishWordBuffer.toString(), lastEnglishWord)
         }
 
         for (i in 0 until 3) {
@@ -853,6 +1168,8 @@ class NexokeyInputMethodService : InputMethodService() {
 
     private fun commitKey(k: String) {
         val ic = currentInputConnection ?: return
+        lastAutoCorrection = null
+
         if (mode == KeyboardMode.BN_PHONETIC && !isSymbols && !isSensitiveField && k.length == 1 && k[0].isLetter()) {
             phoneticBuffer.append(k)
             val live = BanglaPhoneticEngine.transliterate(phoneticBuffer.toString())
@@ -867,9 +1184,19 @@ class NexokeyInputMethodService : InputMethodService() {
 
         if (phoneticBuffer.isNotEmpty()) flushPhonetic(addSpace = false)
         ic.commitText(k, 1)
-        if (isShifted && mode == KeyboardMode.EN_US) {
-            isShifted = false
-            updateAllKeys()
+
+        if (mode == KeyboardMode.EN_US && !isSymbols && !isSensitiveField) {
+            if (k.length == 1 && (k[0].isLetter() || k[0] == '\'')) {
+                englishWordBuffer.append(k)
+                updateSuggestions()
+            } else {
+                englishWordBuffer.setLength(0)
+                updateSuggestions()
+            }
+            if (isShifted) {
+                isShifted = false
+                updateAllKeys()
+            }
         }
     }
 
@@ -883,7 +1210,7 @@ class NexokeyInputMethodService : InputMethodService() {
     }
 
     private fun handleBackspace(deleteWord: Boolean, haptic: Boolean) {
-        if (haptic) backspaceSlot.view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        if (haptic) vibrate(backspaceSlot.view)
         val ic = currentInputConnection ?: return
 
         if (phoneticBuffer.isNotEmpty()) {
@@ -898,13 +1225,33 @@ class NexokeyInputMethodService : InputMethodService() {
             return
         }
 
+        // Gboard-style undo: pressing Backspace right after an auto-correct restores the original word
+        val undo = lastAutoCorrection
+        if (!deleteWord && undo != null) {
+            val (original, corrected) = undo
+            val check = ic.getTextBeforeCursor(corrected.length + 1, 0)?.toString().orEmpty()
+            if (check == "$corrected ") {
+                ic.deleteSurroundingText(corrected.length + 1, 0)
+                ic.commitText(original, 1)
+                englishWordBuffer.setLength(0)
+                englishWordBuffer.append(original)
+                lastAutoCorrection = null
+                updateSuggestions()
+                return
+            }
+            lastAutoCorrection = null
+        }
+
         val selected = ic.getSelectedText(0)
         if (!TextUtils.isEmpty(selected)) {
             ic.commitText("", 1)
+            englishWordBuffer.setLength(0)
+            updateSuggestions()
             return
         }
 
         if (deleteWord) {
+            englishWordBuffer.setLength(0)
             val before = ic.getTextBeforeCursor(40, 0)?.toString().orEmpty()
             if (before.isNotEmpty()) {
                 var cut = before.length
@@ -912,6 +1259,7 @@ class NexokeyInputMethodService : InputMethodService() {
                 while (cut > 0 && !before[cut - 1].isWhitespace()) cut--
                 val count = (before.length - cut).coerceAtLeast(1)
                 ic.deleteSurroundingText(count, 0)
+                updateSuggestions()
                 return
             }
         }
@@ -922,9 +1270,14 @@ class NexokeyInputMethodService : InputMethodService() {
             Character.isHighSurrogate(before[before.length - 2])
         ) {
             ic.deleteSurroundingText(2, 0)
+            englishWordBuffer.setLength(0)
         } else {
             ic.deleteSurroundingText(1, 0)
+            if (englishWordBuffer.isNotEmpty()) {
+                englishWordBuffer.deleteCharAt(englishWordBuffer.length - 1)
+            }
         }
+        updateSuggestions()
     }
 
     private fun runAiAction(systemPrompt: String) {
@@ -951,6 +1304,7 @@ class NexokeyInputMethodService : InputMethodService() {
                         ic.deleteSurroundingText(before.length, 0)
                         ic.commitText(output, 1)
                     }
+                    englishWordBuffer.setLength(0)
                     panelContainer.removeAllViews()
                 }
             }.onFailure { err ->
@@ -975,9 +1329,8 @@ class NexokeyInputMethodService : InputMethodService() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val applyBtn = createChipButton("Apply", isAccent = true, onTap = onApply)
         row.addView(tv)
-        row.addView(applyBtn)
+        row.addView(createChipButton("Apply", isAccent = true, onTap = onApply))
         panelContainer.addView(row)
     }
 
@@ -1017,7 +1370,7 @@ class NexokeyInputMethodService : InputMethodService() {
                     when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN -> true
                         MotionEvent.ACTION_UP -> {
-                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            vibrate(v)
                             flushPhonetic(false)
                             currentInputConnection?.commitText(em, 1)
                             true
@@ -1043,7 +1396,7 @@ class NexokeyInputMethodService : InputMethodService() {
             "English" to { setLanguageMode(KeyboardMode.EN_US) },
             "বাংলা Phonetic" to { setLanguageMode(KeyboardMode.BN_PHONETIC) },
             "বাংলা Native" to { setLanguageMode(KeyboardMode.BN_NATIVE) },
-            "Settings" to {
+            "Themes & Photo" to {
                 startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             },
             "Close" to { panelContainer.removeAllViews() }
@@ -1072,6 +1425,7 @@ class NexokeyInputMethodService : InputMethodService() {
         }
         if (text.isNotBlank()) {
             flushPhonetic(false)
+            englishWordBuffer.setLength(0)
             currentInputConnection?.commitText(text, 1)
         }
     }

@@ -350,12 +350,17 @@ export default function App() {
       {/* Strict 3-Zone Top Bar Contract */}
       <header className="sticky top-0 z-30 border-b border-zinc-200 dark:border-white/10 bg-[#f6f6fa]/90 dark:bg-[#07070c]/90 backdrop-blur-md">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
-          {/* Zone 1: Brand wordmark only */}
+          {/* Zone 1: Brand mark & wordmark */}
           <button
             onClick={() => setActiveTab('workbench')}
-            className="font-display text-lg font-bold tracking-tight whitespace-nowrap shrink-0 hover:opacity-85 transition-opacity"
+            className="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight whitespace-nowrap shrink-0 hover:opacity-85 transition-opacity"
           >
-            NEXOKEY
+            <img
+              src="/nexokey-logo.png"
+              alt="NEXOKEY"
+              className="w-7 h-7 rounded-lg object-cover ring-1 ring-white/15"
+            />
+            <span>NEXOKEY</span>
           </button>
 
           {/* Zone 2: 5 clean single-line text links */}

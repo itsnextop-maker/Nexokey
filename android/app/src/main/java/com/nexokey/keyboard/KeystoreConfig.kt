@@ -26,4 +26,8 @@ class KeystoreConfig(context: Context) {
     fun saveModel(model: String) = prefs.edit().putString("ai_model", model.trim()).apply()
     fun getModel(): String = prefs.getString("ai_model", "gpt-4o-mini") ?: "gpt-4o-mini"
     fun clearKey() = prefs.edit().remove("ai_api_key").apply()
+
+    fun saveGiphyApiKey(key: String) = prefs.edit().putString("giphy_api_key", key.trim()).apply()
+    fun getGiphyApiKey(): String = prefs.getString("giphy_api_key", "") ?: ""
+    fun clearGiphyApiKey() = prefs.edit().remove("giphy_api_key").apply()
 }
