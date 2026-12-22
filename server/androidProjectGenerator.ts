@@ -142,8 +142,11 @@ jobs:
 
       - name: Accept Android SDK licenses & install SDK 34
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+          SDK_DIR="\${ANDROID_HOME:-\${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "sdk.dir=\$SDK_DIR" > local.properties
+          echo "ANDROID_HOME=\$SDK_DIR" >> "\$GITHUB_ENV"
+          yes | "\$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "\$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
@@ -958,7 +961,12 @@ class NexokeyInputMethodService : InputMethodService() {
             return
         }
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val text = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        val clip = cm.primaryClip
+        val text = if (clip != null && clip.itemCount > 0) {
+            clip.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        } else {
+            ""
+        }
         if (text.isNotBlank()) currentInputConnection?.commitText(text, 1)
     }
 

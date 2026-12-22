@@ -439,7 +439,12 @@ class NexokeyInputMethodService : InputMethodService() {
             return
         }
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val text = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        val clip = cm.primaryClip
+        val text = if (clip != null && clip.itemCount > 0) {
+            clip.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        } else {
+            ""
+        }
         if (text.isNotBlank()) currentInputConnection?.commitText(text, 1)
     }
 
