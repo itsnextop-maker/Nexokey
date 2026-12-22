@@ -9,7 +9,7 @@ This is a real native Android Kotlin `InputMethodService` keyboard project desig
 4. When it finishes (~2 minutes), download the **NEXOKEY-debug-apk** artifact, unzip it on your phone, and install `app-debug.apk`.
 
 ## Option 2: Build in Android Studio
-1. Open `NEXOKEY-Android/` in Android Studio (JDK 17, Android SDK 35).
+1. Open `NEXOKEY-Android/` in Android Studio (JDK 17, Android SDK 34).
 2. Wait for Gradle Sync.
 3. Click **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
 

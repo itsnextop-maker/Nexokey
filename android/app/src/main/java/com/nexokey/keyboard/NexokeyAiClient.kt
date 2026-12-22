@@ -40,7 +40,7 @@ object NexokeyAiClient {
             OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val raw = stream.bufferedReader().use { it.readText() }
+            val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
                 return@withContext Result.failure(RuntimeException("AI error ($code): $raw"))
             }

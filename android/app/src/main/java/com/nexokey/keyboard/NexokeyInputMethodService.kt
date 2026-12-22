@@ -6,7 +6,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
-import android.speech.RecognizerIntent
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -107,7 +106,7 @@ class NexokeyInputMethodService : InputMethodService() {
             setPadding(dp(4), dp(2), dp(4), dp(2))
         }
 
-        val items = listOf(
+        val items: List<Triple<String, Boolean, () -> Unit>> = listOf(
             Triple("Fix", true) { runAiAction("Fix grammar, spelling, and punctuation only. Return only corrected text.") },
             Triple("Tone", true) { showToneBar() },
             Triple("AI", true) { runAiAction("Write a short helpful reply to this message. Return only the reply.") },
@@ -194,7 +193,7 @@ class NexokeyInputMethodService : InputMethodService() {
             listOf(
                 listOf("1","2","3","4","5","6","7","8","9","0"),
                 listOf("@","#","$","_","&","-","+","(",")","/"),
-                listOf("*",""","'",":",";","!","?")
+                listOf("*","\"","'",":",";","!","?")
             )
         } else {
             listOf(
