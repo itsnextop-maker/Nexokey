@@ -1,0 +1,6 @@
+{
+  "name": "NEXOKEY",
+  "description": "Your Keyboard. Your AI. Your Language. Interactive English & Bangla keyboard workbench, AI writing and translation studio, privacy controls, and Android IME architecture specification.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
