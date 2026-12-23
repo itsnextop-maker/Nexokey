@@ -138,18 +138,25 @@ async function createApp() {
     const safeCustom = typeof customInstruction === 'string' ? customInstruction.trim().slice(0, 300) : '';
 
     const taskRule = WRITING_PROMPTS[safeAction];
+    const toneGuidance =
+      safeAction === 'tone'
+        ? `Requested tone: ${safeTone}. Output EXACTLY ONE single rewritten message (never offer options, numbering, or alternatives). NEVER include hashtags. ` +
+          (['professional', 'formal'].includes(safeTone.toLowerCase())
+            ? 'Do NOT add emojis for professional/formal tone.'
+            : 'Include 1-2 natural, fitting emojis that match the tone.')
+        : '';
     const systemInstruction = [
-      'You are the NEXOKEY writing assistant inside a multilingual English and Bangla keyboard.',
-      'Never include markdown code fences around your answer.',
-      'Preserve the user\'s language (Bangla stays Bangla, English stays English, mixed stays mixed) unless asked otherwise.',
+      'You are the NEXOKEY writing assistant inside a multilingual keyboard.',
+      'Never include markdown code fences, quotes, bullets, numbering, multiple options, or hashtags.',
+      'Preserve the user\'s language (Bangla stays Bangla, Hindi stays Hindi, English stays English, etc.) unless asked otherwise.',
       `Task: ${taskRule}`,
-      safeAction === 'tone' ? `Requested tone: ${safeTone}.` : '',
+      toneGuidance,
       safeHint !== 'auto' ? `Language context: ${safeHint}.` : '',
       safeCustom ? `Additional user instruction: ${safeCustom}` : '',
       safeAction === 'continue'
         ? 'For "continue", return only the newly added continuation text so the user can append it seamlessly.'
         : '',
-      'Respond with JSON containing "result" (the final ready-to-insert text) and "summary" (a brief 1-sentence note explaining what changed).',
+      'Respond with JSON containing "result" (the ONE final ready-to-insert text) and "summary" (a brief 1-sentence note explaining what changed).',
     ]
       .filter(Boolean)
       .join(' ');

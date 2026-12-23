@@ -12,12 +12,13 @@ object NexokeyAiClient {
     suspend fun transformText(
         config: KeystoreConfig,
         systemPrompt: String,
-        userText: String
+        userText: String,
+        temperature: Double = 0.4
     ): Result<String> = withContext(Dispatchers.IO) {
         val apiKey = config.getApiKey()
         if (apiKey.isBlank()) {
             return@withContext Result.failure(
-                IllegalStateException("Add your AI API key in the NEXOKEY app first.")
+                IllegalStateException("NO_API_KEY")
             )
         }
         try {
@@ -32,6 +33,7 @@ object NexokeyAiClient {
             }
             val body = JSONObject().apply {
                 put("model", config.getModel())
+                put("temperature", temperature)
                 put("messages", JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content", systemPrompt))
                     put(JSONObject().put("role", "user").put("content", userText))
@@ -49,8 +51,8 @@ object NexokeyAiClient {
                 .getJSONObject(0)
                 .getJSONObject("message")
                 .getString("content")
-                .trim()
-            Result.success(content)
+            val cleaned = MultilingualEngine.cleanAiOutput(content)
+            Result.success(cleaned.ifBlank { content.trim() })
         } catch (e: Exception) {
             Result.failure(e)
         }

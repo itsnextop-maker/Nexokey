@@ -96,10 +96,13 @@ class MainActivity : AppCompatActivity() {
         // 4. Themes & Custom Photo Background Card
         root.addView(buildThemeCard())
 
-        // 5. Typing & Auto-Correct Card
+        // 5. Languages Menu Card (10 languages)
+        root.addView(buildLanguagesCard())
+
+        // 6. Typing & Auto-Correct Card
         root.addView(buildTypingCard())
 
-        // 6. AI Provider Card (Android Keystore)
+        // 7. AI Provider Card (Android Keystore)
         root.addView(buildAiCard(secureConfig))
 
         val footer = TextView(this).apply {
@@ -158,7 +161,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(2), 0, dp(6))
         })
         textCol.addView(TextView(this).apply {
-            text = "  EN • বাংলা • Multi-Touch  "
+            text = "  10 Languages • Offline Fix & Tone  "
             setTextColor(Color.parseColor("#C7D2FE"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.DEFAULT_BOLD
@@ -351,10 +354,76 @@ class MainActivity : AppCompatActivity() {
         return card
     }
 
+    private fun buildLanguagesCard(): View {
+        val card = makeSectionCard("LANGUAGES (SWITCH VIA GLOBE KEY)")
+        card.addView(TextView(this).apply {
+            text = "Enable the keyboards you want on the Globe key. Changes apply instantly."
+            setTextColor(textSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, 0, 0, dp(6))
+        })
+
+        val enabledSet = ThemeManager.load(this).enabledLanguages.toMutableSet()
+        for (lang in MultilingualEngine.Lang.values()) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(7), 0, dp(5))
+            }
+            val texts = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    rightMargin = dp(10)
+                }
+            }
+            texts.addView(TextView(this).apply {
+                text = lang.displayName
+                setTextColor(textPrimary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            val subtitle = when {
+                lang.id == "bn_phonetic" || lang.id == "hi_phonetic" -> "Type in English letters to transliterate live"
+                lang.isRtl -> "Native right-to-left script layout"
+                lang.id == "bn_native" -> "Direct native Bengali script layout"
+                lang.id == "en_us" -> "QWERTY with smart auto-spelling"
+                else -> "QWERTY with quick accent suggestions"
+            }
+            texts.addView(TextView(this).apply {
+                text = subtitle
+                setTextColor(textSecondary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            })
+            val sw = Switch(this).apply {
+                isChecked = enabledSet.contains(lang.id)
+                setOnCheckedChangeListener { buttonView, isChecked ->
+                    val current = ThemeManager.load(this@MainActivity).enabledLanguages
+                    if (!isChecked && current.size <= 1) {
+                        buttonView.isChecked = true
+                        Toast.makeText(this@MainActivity, "Keep at least one language enabled", Toast.LENGTH_SHORT).show()
+                        return@setOnCheckedChangeListener
+                    }
+                    ThemeManager.setLanguageEnabled(this@MainActivity, lang.id, isChecked)
+                    renderMiniPreview()
+                }
+            }
+            row.addView(texts)
+            row.addView(sw)
+            card.addView(row)
+        }
+        return card
+    }
+
     private fun buildTypingCard(): View {
         val card = makeSectionCard("SMART TYPING & AUTO-CORRECT")
         val cfg = ThemeManager.load(this)
-        card.addView(makeSwitchRow("Auto-Correct", "Fixes typos like teh → the, dont → don't (Backspace undoes)", cfg.autoCorrect) {
+        card.addView(TextView(this).apply {
+            text = "Includes built-in offline Fix & Tone polish, double-space period, double-tap Shift Caps Lock, spacebar cursor slide, key-press popup preview, and One-Handed mode (in ••• menu)."
+            setTextColor(textSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, 0, 0, dp(6))
+        })
+        card.addView(makeSwitchRow("Auto-Correct", "QWERTY-smart spelling fixes (Backspace undoes)", cfg.autoCorrect) {
             ThemeManager.setAutoCorrect(this, it)
         })
         card.addView(makeSwitchRow("Auto-Capitalize", "Capitalizes sentence starts and standalone 'I'", cfg.autoCapitalize) {
@@ -369,7 +438,7 @@ class MainActivity : AppCompatActivity() {
     private fun buildAiCard(config: KeystoreConfig): View {
         val card = makeSectionCard("AI PROVIDER (ANDROID KEYSTORE)")
         card.addView(TextView(this).apply {
-            text = "Optional. Offline typing, Bangla, and auto-correct always work without an API key. Keys stay encrypted on this phone."
+            text = "Optional. Built-in offline Fix/Tone, spelling, and 10 languages work with zero key. Add an API key for full AI rewriting (single clean output, zero hashtags)."
             setTextColor(textSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, 0, 0, dp(10))
@@ -543,28 +612,49 @@ class MainActivity : AppCompatActivity() {
         val borderCol = if (cfg.showKeyBorders) preset.borderColor else null
         val borderW = if (cfg.showKeyBorders) dp(1) else 0
 
-        // Mini toolbar
+        // Mini toolbar using crisp KeyboardIcons vectors in subtle glass pills
         val tb = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(22)
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)
             ).apply { bottomMargin = dp(6) }
         }
-        val tbLabels = listOf("Fix", "Tone", "AI", "文/A", "😀", "📋", "•••", "🎤")
-        tbLabels.forEachIndexed { idx, lbl ->
-            val isAcc = idx <= 3 || idx == 7
-            tb.addView(TextView(this).apply {
-                text = lbl
-                gravity = Gravity.CENTER
-                setTextColor(if (isAcc) Color.WHITE else preset.textColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
-                typeface = Typeface.DEFAULT_BOLD
-                background = if (isAcc) roundRect(accent, dp(6).toFloat(), null, 0) else null
+        val glassFill = ThemeManager.applyAlpha(if (preset.isLight) Color.BLACK else Color.WHITE, if (preset.isLight) 7 else 10)
+        val glassStroke = ThemeManager.applyAlpha(if (preset.isLight) Color.BLACK else Color.WHITE, if (preset.isLight) 14 else 18)
+        val tbIcons = listOf(
+            KeyboardIcons.Icon.AUTO_FIX,
+            KeyboardIcons.Icon.TONE,
+            KeyboardIcons.Icon.AI_CHAT,
+            KeyboardIcons.Icon.TRANSLATE,
+            KeyboardIcons.Icon.EMOJI,
+            KeyboardIcons.Icon.CLIPBOARD,
+            KeyboardIcons.Icon.MORE,
+            KeyboardIcons.Icon.MIC
+        )
+        tbIcons.forEachIndexed { idx, iconType ->
+            val isMic = idx == 7
+            val iconTint = when {
+                isMic -> if (KeyboardIcons.isLightColor(accent)) Color.parseColor("#0F172A") else Color.WHITE
+                idx <= 3 -> accent
+                else -> preset.textColor
+            }
+            val pill = FrameLayout(this).apply {
+                background = if (isMic) {
+                    roundRect(accent, dp(11).toFloat(), null, 0)
+                } else {
+                    roundRect(glassFill, dp(11).toFloat(), glassStroke, dp(1))
+                }
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                     setMargins(dp(2), 0, dp(2), 0)
                 }
+            }
+            pill.addView(ImageView(this).apply {
+                setImageDrawable(KeyboardIcons.create(iconType, iconTint, dp(13)))
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                layoutParams = FrameLayout.LayoutParams(dp(13), dp(13), Gravity.CENTER)
             })
+            tb.addView(pill)
         }
         previewKeysHost.addView(tb)
 
@@ -588,9 +678,9 @@ class MainActivity : AppCompatActivity() {
 
         // Mini key rows
         val rows = listOf(
-            listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"),
-            listOf("A", "S", "D", "F", "G", "H", "J", "K", "L"),
-            listOf("↑", "Z", "X", "C", "V", "B", "N", "M", "⌫")
+            listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
+            listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
+            listOf("SHIFT", "z", "x", "c", "v", "b", "n", "m", "DEL")
         )
         val rowH = when (cfg.heightMode) {
             0 -> dp(20)
@@ -607,22 +697,38 @@ class MainActivity : AppCompatActivity() {
                 ).apply { bottomMargin = dp(3) }
             }
             for (k in keys) {
-                val isFn = k == "↑" || k == "⌫"
-                r.addView(TextView(this).apply {
-                    text = k
-                    gravity = Gravity.CENTER
-                    setTextColor(preset.textColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                    background = roundRect(if (isFn) fnBgColor else keyBgColor, dp(5).toFloat(), borderCol, borderW)
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, if (isFn) 1.3f else 1f).apply {
-                        setMargins(dp(1), 0, dp(1), 0)
+                val isFn = k == "SHIFT" || k == "DEL"
+                if (isFn) {
+                    val iconType = if (k == "SHIFT") KeyboardIcons.Icon.SHIFT else KeyboardIcons.Icon.BACKSPACE
+                    val fnWrap = FrameLayout(this).apply {
+                        background = roundRect(fnBgColor, dp(6).toFloat(), borderCol, borderW)
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.35f).apply {
+                            setMargins(dp(1), 0, dp(1), 0)
+                        }
                     }
-                })
+                    fnWrap.addView(ImageView(this).apply {
+                        setImageDrawable(KeyboardIcons.create(iconType, preset.textColor, dp(12)))
+                        layoutParams = FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER)
+                    })
+                    r.addView(fnWrap)
+                } else {
+                    r.addView(TextView(this).apply {
+                        text = k
+                        gravity = Gravity.CENTER
+                        setTextColor(preset.textColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                        background = roundRect(keyBgColor, dp(6).toFloat(), borderCol, borderW)
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                            setMargins(dp(1), 0, dp(1), 0)
+                        }
+                    })
+                }
             }
             previewKeysHost.addView(r)
         }
 
         // Bottom row
+        val activeLang = MultilingualEngine.byId(cfg.enabledLanguages.firstOrNull() ?: "en_us")
         val btm = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowH)
@@ -630,21 +736,25 @@ class MainActivity : AppCompatActivity() {
         btm.addView(TextView(this).apply {
             text = "?123"; gravity = Gravity.CENTER; setTextColor(preset.textColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
-            background = roundRect(fnBgColor, dp(5).toFloat(), borderCol, borderW)
+            background = roundRect(fnBgColor, dp(6).toFloat(), borderCol, borderW)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f).apply { setMargins(dp(1), 0, dp(1), 0) }
         })
         btm.addView(TextView(this).apply {
-            text = "English (US)"; gravity = Gravity.CENTER; setTextColor(preset.textColor)
+            text = activeLang.spaceLabel; gravity = Gravity.CENTER; setTextColor(preset.textColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
-            background = roundRect(keyBgColor, dp(5).toFloat(), borderCol, borderW)
+            background = roundRect(keyBgColor, dp(6).toFloat(), borderCol, borderW)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 4.2f).apply { setMargins(dp(1), 0, dp(1), 0) }
         })
-        btm.addView(TextView(this).apply {
-            text = "↵"; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            background = roundRect(accent, dp(6).toFloat(), null, 0)
+        val enterTint = if (KeyboardIcons.isLightColor(accent)) Color.parseColor("#0F172A") else Color.WHITE
+        val enterWrap = FrameLayout(this).apply {
+            background = roundRect(accent, dp(7).toFloat(), null, 0)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.4f).apply { setMargins(dp(1), 0, dp(1), 0) }
+        }
+        enterWrap.addView(ImageView(this).apply {
+            setImageDrawable(KeyboardIcons.create(KeyboardIcons.Icon.ENTER, enterTint, dp(12)))
+            layoutParams = FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER)
         })
+        btm.addView(enterWrap)
         previewKeysHost.addView(btm)
     }
 

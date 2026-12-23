@@ -43,14 +43,15 @@ object ThemeManager {
         val autoCorrect: Boolean,
         val autoCapitalize: Boolean,
         val haptics: Boolean,
+        val enabledLanguages: List<String>,
         val version: Int
     ) {
         fun resolvedPreset(): ThemePreset = presets.firstOrNull { it.id == presetId } ?: presets[0]
         fun resolvedAccent(): Int = if (accentOverride != 0) accentOverride else resolvedPreset().accentColor
         fun keyHeightDp(): Int = when (heightMode) {
-            0 -> 42
-            2 -> 54
-            else -> 48
+            0 -> 44
+            2 -> 56
+            else -> 50
         }
     }
 
@@ -179,17 +180,25 @@ object ThemeManager {
     fun load(context: Context): Config {
         val p = prefs(context)
         val photoExists = photoFile(context).exists()
+        val rawLangs = p.getString("enabled_langs", null)
+        val parsedLangs = rawLangs
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.takeIf { it.isNotEmpty() }
+            ?: MultilingualEngine.defaultEnabledIds.toList()
         return Config(
             presetId = p.getString("preset_id", "oled_indigo") ?: "oled_indigo",
             accentOverride = p.getInt("accent_override", 0),
-            keyOpacityPercent = p.getInt("key_opacity", if (photoExists) 68 else 100).coerceIn(20, 100),
-            bgDimPercent = p.getInt("bg_dim", 42).coerceIn(0, 85),
+            keyOpacityPercent = p.getInt("key_opacity", if (photoExists) 78 else 100).coerceIn(20, 100),
+            bgDimPercent = p.getInt("bg_dim", 55).coerceIn(0, 85),
             showKeyBorders = p.getBoolean("key_borders", false),
             heightMode = p.getInt("height_mode", 1).coerceIn(0, 2),
             hasPhoto = photoExists,
             autoCorrect = p.getBoolean("auto_correct", true),
             autoCapitalize = p.getBoolean("auto_capitalize", true),
             haptics = p.getBoolean("haptics", true),
+            enabledLanguages = parsedLangs,
             version = p.getInt("version", 1)
         )
     }
@@ -199,6 +208,19 @@ object ThemeManager {
     private fun bump(editor: android.content.SharedPreferences.Editor, context: Context) {
         val nextVer = getVersion(context) + 1
         editor.putInt("version", nextVer).apply()
+    }
+
+    fun setLanguageEnabled(context: Context, langId: String, enabled: Boolean) {
+        val current = load(context).enabledLanguages.toMutableList()
+        if (enabled) {
+            if (!current.contains(langId)) current.add(langId)
+        } else {
+            if (current.size > 1) current.remove(langId)
+        }
+        val ordered = MultilingualEngine.Lang.values()
+            .map { it.id }
+            .filter { current.contains(it) }
+        bump(prefs(context).edit().putString("enabled_langs", ordered.joinToString(",")), context)
     }
 
     fun setPreset(context: Context, presetId: String) {
@@ -280,7 +302,7 @@ object ThemeManager {
 
             val e = prefs(context).edit()
             if (prefs(context).getInt("key_opacity", 100) > 85) {
-                e.putInt("key_opacity", 65)
+                e.putInt("key_opacity", 78)
             }
             bump(e, context)
             true
