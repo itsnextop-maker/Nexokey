@@ -12,21 +12,41 @@ object MultilingualEngine {
         val spaceLabel: String,
         val periodChar: String,
         val isRtl: Boolean = false,
-        val aiName: String = displayName
+        val aiName: String = displayName,
+        val speechLocale: String = "en-US"
     ) {
-        EN_US("en_us", "English (US)", "English (US)", ".", false, "English"),
-        BN_PHONETIC("bn_phonetic", "বাংলা Phonetic", "বাংলা Phonetic", "।", false, "Bangla"),
-        BN_NATIVE("bn_native", "বাংলা Native", "বাংলা Native", "।", false, "Bangla"),
-        HI_PHONETIC("hi_phonetic", "हिन्दी Phonetic", "हिन्दी Phonetic", "।", false, "Hindi"),
-        ES("es", "Español", "Español", ".", false, "Spanish"),
-        FR("fr", "Français", "Français", ".", false, "French"),
-        DE("de", "Deutsch", "Deutsch", ".", false, "German"),
-        PT("pt", "Português", "Português", ".", false, "Portuguese"),
-        AR("ar", "العربية (Arabic)", "العربية", ".", true, "Arabic"),
-        UR("ur", "اردو (Urdu)", "اردو", "۔", true, "Urdu")
+        EN_US("en_us", "English (US)", "English (US)", ".", false, "English", "en-US"),
+        MULTI_ALPHA("multi_alpha", "Multi (ABC → EN/BN/HI/ES)", "Multi · ABC", ".", false, "English/Bangla/Hindi/Spanish", "en-US"),
+        BN_PHONETIC("bn_phonetic", "বাংলা Phonetic", "বাংলা Phonetic", "।", false, "Bangla", "bn-BD"),
+        BN_NATIVE("bn_native", "বাংলা Native", "বাংলা Native", "।", false, "Bangla", "bn-BD"),
+        HI_PHONETIC("hi_phonetic", "हिन्दी Phonetic", "हिन्दी Phonetic", "।", false, "Hindi", "hi-IN"),
+        ES("es", "Español", "Español", ".", false, "Spanish", "es-ES"),
+        FR("fr", "Français", "Français", ".", false, "French", "fr-FR"),
+        DE("de", "Deutsch", "Deutsch", ".", false, "German", "de-DE"),
+        PT("pt", "Português", "Português", ".", false, "Portuguese", "pt-BR"),
+        AR("ar", "العربية (Arabic)", "العربية", ".", true, "Arabic", "ar-SA"),
+        UR("ur", "اردو (Urdu)", "اردو", "۔", true, "Urdu", "ur-PK")
     }
 
-    val defaultEnabledIds: Set<String> = setOf("en_us", "bn_phonetic", "bn_native")
+    val defaultEnabledIds: Set<String> = setOf("en_us", "multi_alpha", "bn_phonetic", "bn_native")
+
+    val translateLanguages: List<String> = listOf(
+        "Auto", "English", "Bangla", "Spanish", "Hindi", "French", "German", "Portuguese", "Arabic", "Urdu"
+    )
+
+    fun translateShortCode(name: String): String = when (name) {
+        "Auto" -> "AUTO"
+        "English" -> "EN"
+        "Bangla" -> "BN"
+        "Spanish" -> "ES"
+        "Hindi" -> "HI"
+        "French" -> "FR"
+        "German" -> "DE"
+        "Portuguese" -> "PT"
+        "Arabic" -> "AR"
+        "Urdu" -> "UR"
+        else -> name.take(2).uppercase()
+    }
 
     fun byId(id: String): Lang = Lang.values().firstOrNull { it.id == id } ?: Lang.EN_US
 
@@ -50,6 +70,7 @@ object MultilingualEngine {
 
     val defaultSuggestions: Map<Lang, List<String>> = mapOf(
         Lang.EN_US to listOf("and", "on", "to"),
+        Lang.MULTI_ALPHA to listOf("hello", "আমি", "hola"),
         Lang.BN_PHONETIC to listOf("আমি", "কেমন", "ধন্যবাদ"),
         Lang.BN_NATIVE to listOf("আমি", "তুমি", "ধন্যবাদ"),
         Lang.HI_PHONETIC to listOf("नमस्ते", "मैं", "धन्यवाद"),
@@ -184,6 +205,130 @@ object MultilingualEngine {
         if (out.size < 2 && raw != primary) out.add(raw)
         if (out.size < 3) out.add("हिन्दी")
         return out.take(3)
+    }
+
+    private val multiBanglaLexicon = mapOf(
+        "ami" to "আমি", "tumi" to "তুমি", "apni" to "আপনি", "amra" to "আমরা",
+        "bhalo" to "ভালো", "valo" to "ভালো", "kemon" to "কেমন", "acho" to "আছো",
+        "achen" to "আছেন", "dhonnobad" to "ধন্যবাদ", "bhai" to "ভাই", "vai" to "ভাই",
+        "dost" to "দোস্ত", "bondhu" to "বন্ধু", "chai" to "চা", "cha" to "চা",
+        "bhalobashi" to "ভালোবাসি", "valobashi" to "ভালোবাসি", "salam" to "সালাম",
+        "shubho" to "শুভ", "sokal" to "সকাল", "ratri" to "রাত্রি", "khobor" to "খবর",
+        "ki" to "কি", "keno" to "কেন", "kothay" to "কোথায়", "ekhon" to "এখন",
+        "aj" to "আজ", "kal" to "কাল", "thik" to "ঠিক", "ache" to "আছে",
+        "nai" to "নাই", "haan" to "হ্যাঁ", "na" to "না", "bangla" to "বাংলা"
+    )
+
+    private val multiSpanishLexicon = mapOf(
+        "hola" to "hola", "adios" to "adiós", "gracias" to "gracias", "amigo" to "amigo",
+        "buenos" to "buenos", "dias" to "días", "noches" to "noches", "como" to "cómo",
+        "estas" to "estás", "manana" to "mañana", "nino" to "niño", "nina" to "niña",
+        "corazon" to "corazón", "si" to "sí", "que" to "qué", "por" to "por",
+        "favor" to "favor", "amor" to "amor", "te" to "te", "quiero" to "quiero",
+        "bien" to "bien", "espanol" to "español", "perdon" to "perdón", "salud" to "salud"
+    )
+
+    fun isKnownMultiForeignWord(word: String): Boolean {
+        val lower = word.lowercase()
+        return multiBanglaLexicon.containsKey(lower) ||
+            multiSpanishLexicon.containsKey(lower) ||
+            hindiExact.containsKey(lower)
+    }
+
+    /**
+     * Multi-language typing using standard Latin alphabets:
+     * offers English + Bangla phonetic + Hindi/Spanish matches simultaneously.
+     */
+    fun getMultiAlphabetSuggestions(currentWord: String, previousWord: String): List<String> {
+        if (currentWord.isBlank()) {
+            return defaultSuggestions[Lang.MULTI_ALPHA] ?: listOf("hello", "আমি", "hola")
+        }
+        val lower = currentWord.lowercase()
+        val enList = AutoCorrectEngine.getSuggestions(currentWord, previousWord)
+        val out = ArrayList<String>(3)
+
+        // Slot 1: English / typed word
+        out.add(enList.firstOrNull() ?: currentWord)
+
+        // Slot 2: Bangla phonetic match (exact first, then fallback transliteration for longer words)
+        val bnHit = multiBanglaLexicon[lower]
+            ?: if (lower.length >= 2) BanglaPhoneticEngine.transliterate(currentWord) else null
+        if (!bnHit.isNullOrBlank() && !out.contains(bnHit)) {
+            out.add(bnHit)
+        }
+
+        // Slot 3: Hindi phonetic or Spanish accented match, else second English suggestion
+        val third = hindiExact[lower]
+            ?: multiSpanishLexicon[lower]?.takeIf { !it.equals(out[0], ignoreCase = true) }
+            ?: enList.getOrNull(1)
+            ?: currentWord
+        if (!out.contains(third)) out.add(third)
+
+        if (out.size < 3) {
+            for (cand in enList) {
+                if (!out.contains(cand)) {
+                    out.add(cand)
+                    if (out.size >= 3) break
+                }
+            }
+        }
+        return out.take(3)
+    }
+
+    private val offlinePhrasebook: Map<String, Map<String, String>> = mapOf(
+        "Bangla" to mapOf(
+            "hello" to "হ্যালো", "hi" to "হাই", "good morning" to "শুভ সকাল",
+            "good night" to "শুভ রাত্রি", "thank you" to "ধন্যবাদ", "thanks" to "ধন্যবাদ",
+            "how are you" to "কেমন আছো?", "i am fine" to "আমি ভালো আছি",
+            "i love you" to "আমি তোমাকে ভালোবাসি", "sorry" to "দুঃখিত",
+            "please" to "দয়া করে", "yes" to "হ্যাঁ", "no" to "না",
+            "what is your name" to "তোমার নাম কি?", "see you later" to "পরে দেখা হবে"
+        ),
+        "Spanish" to mapOf(
+            "hello" to "Hola", "hi" to "Hola", "good morning" to "Buenos días",
+            "good night" to "Buenas noches", "thank you" to "Gracias", "thanks" to "Gracias",
+            "how are you" to "¿Cómo estás?", "i am fine" to "Estoy bien",
+            "i love you" to "Te quiero", "sorry" to "Lo siento",
+            "please" to "Por favor", "yes" to "Sí", "no" to "No",
+            "what is your name" to "¿Cómo te llamas?", "see you later" to "Hasta luego"
+        ),
+        "Hindi" to mapOf(
+            "hello" to "नमस्ते", "hi" to "नमस्ते", "good morning" to "सुप्रभात",
+            "good night" to "शुभ रात्रि", "thank you" to "धन्यवाद", "thanks" to "धन्यवाद",
+            "how are you" to "कैसे हो?", "i am fine" to "मैं ठीक हूं",
+            "i love you" to "मैं तुमसे प्यार करता हूं", "sorry" to "माफ़ कीजिए",
+            "please" to "कृपया", "yes" to "हां", "no" to "नहीं",
+            "see you later" to "फिर मिलेंगे"
+        ),
+        "French" to mapOf(
+            "hello" to "Bonjour", "hi" to "Salut", "good morning" to "Bonjour",
+            "good night" to "Bonne nuit", "thank you" to "Merci", "thanks" to "Merci",
+            "how are you" to "Comment ça va ?", "i am fine" to "Je vais bien",
+            "i love you" to "Je t'aime", "sorry" to "Désolé", "please" to "S'il vous plaît"
+        ),
+        "Arabic" to mapOf(
+            "hello" to "مرحبا", "good morning" to "صباح الخير", "good night" to "تصبح على خير",
+            "thank you" to "شكرا", "thanks" to "شكرا", "how are you" to "كيف حالك؟",
+            "sorry" to "آسف", "please" to "من فضلك", "yes" to "نعم", "no" to "لا"
+        ),
+        "Urdu" to mapOf(
+            "hello" to "سلام", "good morning" to "صبح بخیر", "good night" to "شب بخیر",
+            "thank you" to "شکریہ", "thanks" to "شکریہ", "how are you" to "کیسے ہو؟",
+            "sorry" to "معاف کیجیے", "please" to "براہ کرم", "yes" to "ہاں", "no" to "نہیں"
+        ),
+        "English" to mapOf(
+            "আমি ভালো আছি" to "I am fine", "কেমন আছো" to "How are you?",
+            "ধন্যবাদ" to "Thank you", "শুভ সকাল" to "Good morning", "শুভ রাত্রি" to "Good night",
+            "hola" to "Hello", "gracias" to "Thank you", "buenos días" to "Good morning",
+            "namaste" to "Hello", "नमस्ते" to "Hello", "धन्यवाद" to "Thank you",
+            "bonjour" to "Hello", "merci" to "Thank you", "مرحبا" to "Hello", "شكرا" to "Thank you"
+        )
+    )
+
+    fun offlineTranslate(input: String, toLang: String): String? {
+        val norm = input.trim().lowercase().trimEnd('.', '!', '?', '।')
+        if (norm.isEmpty()) return null
+        return offlinePhrasebook[toLang]?.get(norm)
     }
 
     /**

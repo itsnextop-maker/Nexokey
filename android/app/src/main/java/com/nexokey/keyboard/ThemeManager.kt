@@ -44,6 +44,8 @@ object ThemeManager {
         val autoCapitalize: Boolean,
         val haptics: Boolean,
         val enabledLanguages: List<String>,
+        val translateFrom: String,
+        val translateTo: String,
         val version: Int
     ) {
         fun resolvedPreset(): ThemePreset = presets.firstOrNull { it.id == presetId } ?: presets[0]
@@ -199,6 +201,8 @@ object ThemeManager {
             autoCapitalize = p.getBoolean("auto_capitalize", true),
             haptics = p.getBoolean("haptics", true),
             enabledLanguages = parsedLangs,
+            translateFrom = p.getString("translate_from", "English") ?: "English",
+            translateTo = p.getString("translate_to", "Bangla") ?: "Bangla",
             version = p.getInt("version", 1)
         )
     }
@@ -260,6 +264,13 @@ object ThemeManager {
 
     fun setHaptics(context: Context, enabled: Boolean) {
         bump(prefs(context).edit().putBoolean("haptics", enabled), context)
+    }
+
+    fun setTranslatePair(context: Context, fromLang: String, toLang: String) {
+        val e = prefs(context).edit()
+            .putString("translate_from", fromLang)
+            .putString("translate_to", toLang)
+        bump(e, context)
     }
 
     /**

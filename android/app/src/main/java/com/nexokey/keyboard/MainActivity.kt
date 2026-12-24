@@ -1,6 +1,8 @@
 package com.nexokey.keyboard
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -24,6 +26,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 
 /**
  * NEXOKEY Studio companion app:
@@ -58,6 +61,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var opacitySeek: SeekBar
     private lateinit var dimSeek: SeekBar
 
+    private var micPermBtn: TextView? = null
+
     private val pickPhotoLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -70,6 +75,17 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Could not read that image. Try another photo.", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    private val micPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            Toast.makeText(this, "Microphone enabled for voice typing!", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "Mic permission denied. Voice typing won't work until allowed.", Toast.LENGTH_LONG).show()
+        }
+        refreshMicButton()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -122,6 +138,43 @@ class MainActivity : AppCompatActivity() {
         setContentView(scroll)
 
         refreshThemeUi()
+        refreshMicButton()
+        if (intent?.getBooleanExtra("request_mic", false) == true) {
+            requestMicPermissionIfNeeded()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra("request_mic", false)) {
+            requestMicPermissionIfNeeded()
+        }
+    }
+
+    private fun requestMicPermissionIfNeeded() {
+        val granted = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        } else {
+            Toast.makeText(this, "Microphone permission is already active!", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun refreshMicButton() {
+        val btn = micPermBtn ?: return
+        val granted = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        btn.text = if (granted) "Mic Permission: Granted" else "3. Allow Microphone (Voice)"
+        btn.background = roundRect(
+            if (granted) Color.parseColor("#0F2E22") else accentSoft,
+            dp(12).toFloat(),
+            null,
+            0
+        )
+        btn.setTextColor(if (granted) Color.parseColor("#6EE7B7") else Color.parseColor("#E0E7FF"))
     }
 
     private fun buildHeroHeader(): View {
@@ -161,7 +214,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(2), 0, dp(6))
         })
         textCol.addView(TextView(this).apply {
-            text = "  10 Languages • Offline Fix & Tone  "
+            text = "  11 Languages • Mic • Gemini AI  "
             setTextColor(Color.parseColor("#C7D2FE"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.DEFAULT_BOLD
@@ -235,7 +288,17 @@ class MainActivity : AppCompatActivity() {
         row.addView(selectBtn)
         card.addView(row)
 
-        val testInput = makeStyledInput("Tap here to test NEXOKEY (try typing 'teh' or 'dont')...")
+        val micBtn = makePillButton("3. Allow Microphone (Voice)", accentSoft, Color.parseColor("#E0E7FF")) {
+            requestMicPermissionIfNeeded()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
+            ).apply { bottomMargin = dp(10) }
+        }
+        micPermBtn = micBtn
+        card.addView(micBtn)
+
+        val testInput = makeStyledInput("Tap here to test NEXOKEY (try 'teh', 'ami', or 'hola')...")
         card.addView(testInput)
         return card
     }
@@ -383,6 +446,7 @@ class MainActivity : AppCompatActivity() {
                 typeface = Typeface.DEFAULT_BOLD
             })
             val subtitle = when {
+                lang.id == "multi_alpha" -> "Type ABC for English, Bangla, Hindi & Spanish suggestions"
                 lang.id == "bn_phonetic" || lang.id == "hi_phonetic" -> "Type in English letters to transliterate live"
                 lang.isRtl -> "Native right-to-left script layout"
                 lang.id == "bn_native" -> "Direct native Bengali script layout"
@@ -411,6 +475,53 @@ class MainActivity : AppCompatActivity() {
             row.addView(sw)
             card.addView(row)
         }
+
+        // Translation Pair Quick Presets
+        card.addView(TextView(this).apply {
+            text = "Default Translation Pair (also editable on the keyboard)"
+            setTextColor(textSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, dp(12), 0, dp(6))
+        })
+        val pairScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val pairRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val pairStatus = TextView(this).apply {
+            val c = ThemeManager.load(this@MainActivity)
+            text = "Active: ${c.translateFrom} → ${c.translateTo}"
+            setTextColor(Color.parseColor("#C7D2FE"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(6), 0, 0)
+        }
+        val presets = listOf(
+            "English" to "Bangla",
+            "English" to "Spanish",
+            "Bangla" to "English",
+            "Spanish" to "English",
+            "English" to "Hindi",
+            "English" to "Arabic",
+            "English" to "French"
+        )
+        for ((from, to) in presets) {
+            pairRow.addView(makePillButton(
+                "${MultilingualEngine.translateShortCode(from)} → ${MultilingualEngine.translateShortCode(to)}",
+                accentSoft,
+                Color.parseColor("#E0E7FF")
+            ) {
+                ThemeManager.setTranslatePair(this, from, to)
+                pairStatus.text = "Active: $from → $to"
+                Toast.makeText(this, "Translate set to $from → $to", Toast.LENGTH_SHORT).show()
+            }.apply {
+                setPadding(dp(12), 0, dp(12), 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)
+                ).apply { rightMargin = dp(6) }
+            })
+        }
+        pairScroll.addView(pairRow)
+        card.addView(pairScroll)
+        card.addView(pairStatus)
+
         return card
     }
 
@@ -495,6 +606,18 @@ class MainActivity : AppCompatActivity() {
         btnRow.addView(saveBtn)
         btnRow.addView(clearBtn)
         card.addView(btnRow)
+
+        val resetAiBtn = makePillButton("Reset to Google AI Studio (gemini-3.5-flash-lite)", Color.parseColor("#181B2C"), Color.parseColor("#C7D2FE")) {
+            config.resetAiDefaults()
+            baseUrlInput.setText(KeystoreConfig.DEFAULT_BASE_URL)
+            modelInput.setText(KeystoreConfig.DEFAULT_MODEL)
+            Toast.makeText(this, "Reset to Google AI Studio / gemini-3.5-flash-lite", Toast.LENGTH_SHORT).show()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(38)
+            ).apply { topMargin = dp(8) }
+        }
+        card.addView(resetAiBtn)
         return card
     }
 
@@ -612,47 +735,58 @@ class MainActivity : AppCompatActivity() {
         val borderCol = if (cfg.showKeyBorders) preset.borderColor else null
         val borderW = if (cfg.showKeyBorders) dp(1) else 0
 
-        // Mini toolbar using crisp KeyboardIcons vectors in subtle glass pills
+        // Mini toolbar using crisp KeyboardIcons vectors + concise labels in subtle glass pills
         val tb = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)
-            ).apply { bottomMargin = dp(6) }
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(28)
+            ).apply { bottomMargin = dp(5) }
         }
         val glassFill = ThemeManager.applyAlpha(if (preset.isLight) Color.BLACK else Color.WHITE, if (preset.isLight) 7 else 10)
         val glassStroke = ThemeManager.applyAlpha(if (preset.isLight) Color.BLACK else Color.WHITE, if (preset.isLight) 14 else 18)
-        val tbIcons = listOf(
-            KeyboardIcons.Icon.AUTO_FIX,
-            KeyboardIcons.Icon.TONE,
-            KeyboardIcons.Icon.AI_CHAT,
-            KeyboardIcons.Icon.TRANSLATE,
-            KeyboardIcons.Icon.EMOJI,
-            KeyboardIcons.Icon.CLIPBOARD,
-            KeyboardIcons.Icon.MORE,
-            KeyboardIcons.Icon.MIC
+        val tbDefs = listOf(
+            KeyboardIcons.Icon.AUTO_FIX to "Fix",
+            KeyboardIcons.Icon.TONE to "Tone",
+            KeyboardIcons.Icon.AI_CHAT to "AI",
+            KeyboardIcons.Icon.TRANSLATE to "Trans",
+            KeyboardIcons.Icon.EMOJI to "Emoji",
+            KeyboardIcons.Icon.CLIPBOARD to "Paste",
+            KeyboardIcons.Icon.MORE to "More",
+            KeyboardIcons.Icon.MIC to "Mic"
         )
-        tbIcons.forEachIndexed { idx, iconType ->
+        tbDefs.forEachIndexed { idx, (iconType, lblText) ->
             val isMic = idx == 7
             val iconTint = when {
                 isMic -> if (KeyboardIcons.isLightColor(accent)) Color.parseColor("#0F172A") else Color.WHITE
                 idx <= 3 -> accent
                 else -> preset.textColor
             }
-            val pill = FrameLayout(this).apply {
+            val pill = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
                 background = if (isMic) {
-                    roundRect(accent, dp(11).toFloat(), null, 0)
+                    roundRect(accent, dp(9).toFloat(), null, 0)
                 } else {
-                    roundRect(glassFill, dp(11).toFloat(), glassStroke, dp(1))
+                    roundRect(glassFill, dp(9).toFloat(), glassStroke, dp(1))
                 }
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                    setMargins(dp(2), 0, dp(2), 0)
+                    setMargins(dp(1), 0, dp(1), 0)
                 }
             }
             pill.addView(ImageView(this).apply {
-                setImageDrawable(KeyboardIcons.create(iconType, iconTint, dp(13)))
+                setImageDrawable(KeyboardIcons.create(iconType, iconTint, dp(11)))
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-                layoutParams = FrameLayout.LayoutParams(dp(13), dp(13), Gravity.CENTER)
+                layoutParams = LinearLayout.LayoutParams(dp(11), dp(11))
+            })
+            pill.addView(TextView(this).apply {
+                text = lblText
+                gravity = Gravity.CENTER
+                maxLines = 1
+                includeFontPadding = false
+                setTextColor(iconTint)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 6.5f)
+                typeface = Typeface.DEFAULT_BOLD
             })
             tb.addView(pill)
         }

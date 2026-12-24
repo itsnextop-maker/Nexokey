@@ -31,6 +31,7 @@ import {
 import { ROADMAP_LANGUAGES, THEME_PRESETS, TOOLBAR_META } from '../data/keyboardData';
 import { DOC_ENTRIES, ENVIRONMENT_ASSESSMENT, KOTLIN_BLUEPRINTS, MILESTONE_TASKS } from '../data/docsData';
 import { getStorageBreakdown } from '../utils/storage';
+import { SetupWalkthrough } from './SetupWalkthrough';
 
 const cardClass =
   'rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0e0e18] p-5';
@@ -983,10 +984,13 @@ export function SpecsAndDocsView({
           </div>
           <div>
             <div className="font-semibold mb-1">3. Type Everywhere</div>
-            <p className={mutedText}>Open Instagram, WhatsApp, or Chrome. All 8 toolbar buttons, English + Bangla Phonetic, and password-field lockdown work natively.</p>
+            <p className={mutedText}>Open Instagram, WhatsApp, or Chrome. Labeled tools, Voice Typing, Multi-Alphabet suggestions, custom translate pairs, and password lockdown work natively.</p>
           </div>
         </div>
       </div>
+
+      {/* Animated Setup & Usage Walkthrough */}
+      <SetupWalkthrough />
 
       {/* Honest Environment Assessment & Browser Diagnostics */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
