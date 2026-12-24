@@ -44,7 +44,8 @@ object NexokeyAiClient {
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
-                return@withContext Result.failure(RuntimeException("AI error ($code): $raw"))
+                val friendly = parseErrorMessage(code, raw)
+                return@withContext Result.failure(RuntimeException(friendly))
             }
             val parsed = JSONObject(raw)
             val content = parsed.getJSONArray("choices")
@@ -54,7 +55,26 @@ object NexokeyAiClient {
             val cleaned = MultilingualEngine.cleanAiOutput(content)
             Result.success(cleaned.ifBlank { content.trim() })
         } catch (e: Exception) {
-            Result.failure(e)
+            val msg = (e.message ?: "Network error").lineSequence().firstOrNull().orEmpty().take(90)
+            Result.failure(RuntimeException(msg.ifBlank { "AI request failed." }))
+        }
+    }
+
+    private fun parseErrorMessage(code: Int, raw: String): String {
+        val extracted = try {
+            val obj = JSONObject(raw)
+            obj.optJSONObject("error")?.optString("message").orEmpty()
+                .ifBlank { obj.optString("message").orEmpty() }
+        } catch (_: Exception) {
+            ""
+        }
+        val clean = extracted.replace(Regex("\\s+"), " ").trim().take(85)
+        return when {
+            code == 401 || code == 403 -> "Invalid API key ($code). Check NEXOKEY Settings."
+            code == 404 -> "Model not found ($code). Check model name in Settings."
+            code == 429 -> "Rate limit reached ($code). Try again in a moment."
+            clean.isNotEmpty() -> "AI ($code): $clean"
+            else -> "AI error ($code). Check Settings & internet."
         }
     }
 }

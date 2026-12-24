@@ -41,8 +41,16 @@ object ThemeManager {
         val heightMode: Int, // 0 = Compact, 1 = Normal, 2 = Tall
         val hasPhoto: Boolean,
         val autoCorrect: Boolean,
+        val autocorrectLevel: Int, // 0 = Off, 1 = Conservative, 2 = Smart
         val autoCapitalize: Boolean,
         val haptics: Boolean,
+        val hapticStrength: Int, // 0 = Off, 1 = Light, 2 = Crisp
+        val showNumberRow: Boolean,
+        val showToolbarLabels: Boolean,
+        val doubleSpacePeriod: Boolean,
+        val keyPopupPreview: Boolean,
+        val autoSpaceSuggestion: Boolean,
+        val defaultOneHanded: Int, // 0 = Full, 1 = Left, 2 = Right
         val enabledLanguages: List<String>,
         val translateFrom: String,
         val translateTo: String,
@@ -198,8 +206,22 @@ object ThemeManager {
             heightMode = p.getInt("height_mode", 1).coerceIn(0, 2),
             hasPhoto = photoExists,
             autoCorrect = p.getBoolean("auto_correct", true),
+            autocorrectLevel = p.getInt(
+                "autocorrect_level",
+                if (p.getBoolean("auto_correct", true)) 1 else 0
+            ).coerceIn(0, 2),
             autoCapitalize = p.getBoolean("auto_capitalize", true),
             haptics = p.getBoolean("haptics", true),
+            hapticStrength = p.getInt(
+                "haptic_strength",
+                if (p.getBoolean("haptics", true)) 1 else 0
+            ).coerceIn(0, 2),
+            showNumberRow = p.getBoolean("show_number_row", true),
+            showToolbarLabels = p.getBoolean("show_toolbar_labels", true),
+            doubleSpacePeriod = p.getBoolean("double_space_period", true),
+            keyPopupPreview = p.getBoolean("key_popup_preview", true),
+            autoSpaceSuggestion = p.getBoolean("auto_space_suggestion", true),
+            defaultOneHanded = p.getInt("default_one_handed", 0).coerceIn(0, 2),
             enabledLanguages = parsedLangs,
             translateFrom = p.getString("translate_from", "English") ?: "English",
             translateTo = p.getString("translate_to", "Bangla") ?: "Bangla",
@@ -255,7 +277,18 @@ object ThemeManager {
     }
 
     fun setAutoCorrect(context: Context, enabled: Boolean) {
-        bump(prefs(context).edit().putBoolean("auto_correct", enabled), context)
+        val e = prefs(context).edit()
+            .putBoolean("auto_correct", enabled)
+            .putInt("autocorrect_level", if (enabled) 1 else 0)
+        bump(e, context)
+    }
+
+    fun setAutocorrectLevel(context: Context, level: Int) {
+        val clamped = level.coerceIn(0, 2)
+        val e = prefs(context).edit()
+            .putInt("autocorrect_level", clamped)
+            .putBoolean("auto_correct", clamped > 0)
+        bump(e, context)
     }
 
     fun setAutoCapitalize(context: Context, enabled: Boolean) {
@@ -263,7 +296,66 @@ object ThemeManager {
     }
 
     fun setHaptics(context: Context, enabled: Boolean) {
-        bump(prefs(context).edit().putBoolean("haptics", enabled), context)
+        val e = prefs(context).edit()
+            .putBoolean("haptics", enabled)
+            .putInt("haptic_strength", if (enabled) 1 else 0)
+        bump(e, context)
+    }
+
+    fun setHapticStrength(context: Context, strength: Int) {
+        val clamped = strength.coerceIn(0, 2)
+        val e = prefs(context).edit()
+            .putInt("haptic_strength", clamped)
+            .putBoolean("haptics", clamped > 0)
+        bump(e, context)
+    }
+
+    fun setShowNumberRow(context: Context, show: Boolean) {
+        bump(prefs(context).edit().putBoolean("show_number_row", show), context)
+    }
+
+    fun setShowToolbarLabels(context: Context, show: Boolean) {
+        bump(prefs(context).edit().putBoolean("show_toolbar_labels", show), context)
+    }
+
+    fun setDoubleSpacePeriod(context: Context, enabled: Boolean) {
+        bump(prefs(context).edit().putBoolean("double_space_period", enabled), context)
+    }
+
+    fun setKeyPopupPreview(context: Context, enabled: Boolean) {
+        bump(prefs(context).edit().putBoolean("key_popup_preview", enabled), context)
+    }
+
+    fun setAutoSpaceSuggestion(context: Context, enabled: Boolean) {
+        bump(prefs(context).edit().putBoolean("auto_space_suggestion", enabled), context)
+    }
+
+    fun setDefaultOneHanded(context: Context, mode: Int) {
+        bump(prefs(context).edit().putInt("default_one_handed", mode.coerceIn(0, 2)), context)
+    }
+
+    fun resetPreferencesKeepKeys(context: Context) {
+        val nextVer = getVersion(context) + 1
+        prefs(context).edit()
+            .putString("preset_id", "oled_indigo")
+            .putInt("accent_override", 0)
+            .putInt("key_opacity", if (photoFile(context).exists()) 78 else 100)
+            .putInt("bg_dim", 55)
+            .putBoolean("key_borders", false)
+            .putInt("height_mode", 1)
+            .putBoolean("auto_correct", true)
+            .putInt("autocorrect_level", 1)
+            .putBoolean("auto_capitalize", true)
+            .putBoolean("haptics", true)
+            .putInt("haptic_strength", 1)
+            .putBoolean("show_number_row", true)
+            .putBoolean("show_toolbar_labels", true)
+            .putBoolean("double_space_period", true)
+            .putBoolean("key_popup_preview", true)
+            .putBoolean("auto_space_suggestion", true)
+            .putInt("default_one_handed", 0)
+            .putInt("version", nextVer)
+            .apply()
     }
 
     fun setTranslatePair(context: Context, fromLang: String, toLang: String) {

@@ -55,6 +55,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var presetRow: LinearLayout
     private lateinit var accentRow: LinearLayout
     private lateinit var heightRow: LinearLayout
+    private lateinit var autocorrectRow: LinearLayout
+    private lateinit var hapticRow: LinearLayout
+    private lateinit var handedRow: LinearLayout
     private lateinit var removePhotoBtn: TextView
     private lateinit var opacityLabel: TextView
     private lateinit var dimLabel: TextView
@@ -112,10 +115,10 @@ class MainActivity : AppCompatActivity() {
         // 4. Themes & Custom Photo Background Card
         root.addView(buildThemeCard())
 
-        // 5. Languages Menu Card (10 languages)
+        // 5. Languages Menu Card (11 languages)
         root.addView(buildLanguagesCard())
 
-        // 6. Typing & Auto-Correct Card
+        // 6. Pro Settings & Behavior Card
         root.addView(buildTypingCard())
 
         // 7. AI Provider Card (Android Keystore)
@@ -236,7 +239,7 @@ class MainActivity : AppCompatActivity() {
             background = roundRect(Color.BLACK, dp(14).toFloat(), borderCard, dp(1))
             clipToOutline = true
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(152)
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(174)
             )
         }
         previewPhoto = ImageView(this).apply {
@@ -526,23 +529,105 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildTypingCard(): View {
-        val card = makeSectionCard("SMART TYPING & AUTO-CORRECT")
+        val card = makeSectionCard("PRO SETTINGS & BEHAVIOR")
         val cfg = ThemeManager.load(this)
         card.addView(TextView(this).apply {
-            text = "Includes built-in offline Fix & Tone polish, double-space period, double-tap Shift Caps Lock, spacebar cursor slide, key-press popup preview, and One-Handed mode (in ••• menu)."
+            text = "Fine-tune autocorrect safety, layout density, gestures, and feedback. Changes apply instantly to your keyboard."
             setTextColor(textSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(0, 0, 0, dp(6))
+            setPadding(0, 0, 0, dp(10))
         })
-        card.addView(makeSwitchRow("Auto-Correct", "QWERTY-smart spelling fixes (Backspace undoes)", cfg.autoCorrect) {
-            ThemeManager.setAutoCorrect(this, it)
+
+        // Autocorrect Mode selector (Off / Safe / Smart)
+        card.addView(TextView(this).apply {
+            text = "Auto-Correct Mode"
+            setTextColor(textPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
         })
-        card.addView(makeSwitchRow("Auto-Capitalize", "Capitalizes sentence starts and standalone 'I'", cfg.autoCapitalize) {
+        card.addView(TextView(this).apply {
+            text = "Safe fixes only clear typos & contractions. Smart adds strict 1-key typo matching for longer words."
+            setTextColor(textSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, dp(2), 0, dp(6))
+        })
+        autocorrectRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        card.addView(autocorrectRow)
+
+        // Haptic Strength selector
+        card.addView(TextView(this).apply {
+            text = "Haptic Feedback Strength"
+            setTextColor(textPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(2), 0, dp(6))
+        })
+        hapticRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        card.addView(hapticRow)
+
+        // Default One-Handed layout
+        card.addView(TextView(this).apply {
+            text = "Default Keyboard Layout"
+            setTextColor(textPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(2), 0, dp(6))
+        })
+        handedRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        card.addView(handedRow)
+
+        // Clean behavior switches
+        card.addView(makeSwitchRow("Show Number Row", "Dedicated 1–0 row above letters", cfg.showNumberRow) {
+            ThemeManager.setShowNumberRow(this, it)
+            renderMiniPreview()
+        })
+        card.addView(makeSwitchRow("Toolbar Labels", "Show 'Fix', 'Tone', 'AI', 'Trans' text labels", cfg.showToolbarLabels) {
+            ThemeManager.setShowToolbarLabels(this, it)
+            renderMiniPreview()
+        })
+        card.addView(makeSwitchRow("Auto-Capitalize", "Capitalize sentence starts and standalone 'I'", cfg.autoCapitalize) {
             ThemeManager.setAutoCapitalize(this, it)
         })
-        card.addView(makeSwitchRow("Haptic Vibration", "Crisp tap feedback on every keypress", cfg.haptics) {
-            ThemeManager.setHaptics(this, it)
+        card.addView(makeSwitchRow("Double-Space Period", "Tap space twice quickly to insert a period", cfg.doubleSpacePeriod) {
+            ThemeManager.setDoubleSpacePeriod(this, it)
         })
+        card.addView(makeSwitchRow("Key-Press Popup", "Floating letter preview bubble above tapped keys", cfg.keyPopupPreview) {
+            ThemeManager.setKeyPopupPreview(this, it)
+        })
+        card.addView(makeSwitchRow("Auto-Space After Suggestion", "Add a space when tapping a predicted word", cfg.autoSpaceSuggestion) {
+            ThemeManager.setAutoSpaceSuggestion(this, it)
+        })
+
+        // Reset visual/typing preferences while keeping API keys & photo safe
+        val resetPrefsBtn = makePillButton(
+            "Reset Visual & Typing Preferences",
+            Color.parseColor("#181B2C"),
+            Color.parseColor("#C7D2FE")
+        ) {
+            ThemeManager.resetPreferencesKeepKeys(this)
+            Toast.makeText(this, "Preferences reset (API keys & photo preserved)", Toast.LENGTH_SHORT).show()
+            recreate()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)
+            ).apply { topMargin = dp(12) }
+        }
+        card.addView(resetPrefsBtn)
         return card
     }
 
@@ -707,6 +792,66 @@ class MainActivity : AppCompatActivity() {
             heightRow.addView(btn)
         }
 
+        // Autocorrect mode selector
+        if (::autocorrectRow.isInitialized) {
+            autocorrectRow.removeAllViews()
+            listOf("Off", "Safe", "Smart").forEachIndexed { idx, label ->
+                val active = cfg.autocorrectLevel == idx
+                autocorrectRow.addView(makePillButton(
+                    label,
+                    if (active) resolvedAccent else bgInput,
+                    if (active) Color.WHITE else textSecondary
+                ) {
+                    ThemeManager.setAutocorrectLevel(this, idx)
+                    refreshThemeUi()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                        if (idx < 2) rightMargin = dp(6)
+                    }
+                })
+            }
+        }
+
+        // Haptic strength selector
+        if (::hapticRow.isInitialized) {
+            hapticRow.removeAllViews()
+            listOf("Off", "Light", "Crisp").forEachIndexed { idx, label ->
+                val active = cfg.hapticStrength == idx
+                hapticRow.addView(makePillButton(
+                    label,
+                    if (active) resolvedAccent else bgInput,
+                    if (active) Color.WHITE else textSecondary
+                ) {
+                    ThemeManager.setHapticStrength(this, idx)
+                    refreshThemeUi()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                        if (idx < 2) rightMargin = dp(6)
+                    }
+                })
+            }
+        }
+
+        // Default one-handed mode selector
+        if (::handedRow.isInitialized) {
+            handedRow.removeAllViews()
+            listOf("Full", "Left", "Right").forEachIndexed { idx, label ->
+                val active = cfg.defaultOneHanded == idx
+                handedRow.addView(makePillButton(
+                    label,
+                    if (active) resolvedAccent else bgInput,
+                    if (active) Color.WHITE else textSecondary
+                ) {
+                    ThemeManager.setDefaultOneHanded(this, idx)
+                    refreshThemeUi()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                        if (idx < 2) rightMargin = dp(6)
+                    }
+                })
+            }
+        }
+
         renderMiniPreview()
     }
 
@@ -779,22 +924,25 @@ class MainActivity : AppCompatActivity() {
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
                 layoutParams = LinearLayout.LayoutParams(dp(11), dp(11))
             })
-            pill.addView(TextView(this).apply {
-                text = lblText
-                gravity = Gravity.CENTER
-                maxLines = 1
-                includeFontPadding = false
-                setTextColor(iconTint)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 6.5f)
-                typeface = Typeface.DEFAULT_BOLD
-            })
+            if (cfg.showToolbarLabels) {
+                pill.addView(TextView(this).apply {
+                    text = lblText
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    includeFontPadding = false
+                    setTextColor(iconTint)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 6.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                })
+            }
             tb.addView(pill)
         }
         previewKeysHost.addView(tb)
 
-        // Mini suggestion bar
+        // Mini suggestion bar + dismiss chevron
         val sug = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(18)
             ).apply { bottomMargin = dp(4) }
@@ -808,24 +956,35 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
             })
         }
+        sug.addView(ImageView(this).apply {
+            setImageDrawable(KeyboardIcons.create(KeyboardIcons.Icon.HIDE_KB, preset.suggestionColor, dp(11)))
+            scaleType = ImageView.ScaleType.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(20), ViewGroup.LayoutParams.MATCH_PARENT)
+        })
         previewKeysHost.addView(sug)
 
-        // Mini key rows
-        val rows = listOf(
-            listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
-            listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
-            listOf("SHIFT", "z", "x", "c", "v", "b", "n", "m", "DEL")
-        )
-        val rowH = when (cfg.heightMode) {
-            0 -> dp(20)
-            2 -> dp(26)
+        // Mini key rows (honors showNumberRow setting)
+        val rows = ArrayList<List<String>>()
+        if (cfg.showNumberRow) {
+            rows.add(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"))
+        }
+        rows.add(listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"))
+        rows.add(listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"))
+        rows.add(listOf("SHIFT", "z", "x", "c", "v", "b", "n", "m", "DEL"))
+        val rowH = when {
+            cfg.showNumberRow && cfg.heightMode == 2 -> dp(21)
+            cfg.showNumberRow && cfg.heightMode == 0 -> dp(17)
+            cfg.showNumberRow -> dp(19)
+            cfg.heightMode == 0 -> dp(20)
+            cfg.heightMode == 2 -> dp(26)
             else -> dp(23)
         }
+        val midRowIdx = if (cfg.showNumberRow) 2 else 1
         rows.forEachIndexed { rIdx, keys ->
             val r = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                if (rIdx == 1) setPadding(dp(12), 0, dp(12), 0)
+                if (rIdx == midRowIdx) setPadding(dp(12), 0, dp(12), 0)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, rowH
                 ).apply { bottomMargin = dp(3) }

@@ -28,7 +28,8 @@ object KeyboardIcons {
         SHIFT_LOCK,
         BACKSPACE,
         ENTER,
-        CLOSE
+        CLOSE,
+        HIDE_KB
     }
 
     fun create(icon: Icon, color: Int, sizePx: Int): Drawable {
@@ -221,6 +222,15 @@ object KeyboardIcons {
                     Icon.CLOSE -> {
                         canvas.drawLine(px(0.26f), px(0.26f), px(0.74f), px(0.74f), strokePaint)
                         canvas.drawLine(px(0.74f), px(0.26f), px(0.26f), px(0.74f), strokePaint)
+                    }
+
+                    Icon.HIDE_KB -> {
+                        val chevron = Path().apply {
+                            moveTo(px(0.22f), px(0.36f))
+                            lineTo(px(0.50f), px(0.66f))
+                            lineTo(px(0.78f), px(0.36f))
+                        }
+                        canvas.drawPath(chevron, strokePaint)
                     }
                 }
                 canvas.restore()
